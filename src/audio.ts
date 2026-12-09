@@ -1,4 +1,5 @@
 // Tiny synthesized sound effects (no audio files needed).
+import { XMAS } from './season';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -70,23 +71,69 @@ let musicGain: GainNode | null = null;
 let musicTimer: number | null = null;
 let nextBeat = 0;
 let beat = 0;
-const BPM = 96;
-const BEAT = 60 / BPM / 2; // eighth notes
 
-// I–V–vi–IV in C major: root (bass) + chord tones.
-const CHORDS = [
-  [130.81, 261.63, 329.63, 392.0],
-  [98.0, 246.94, 293.66, 392.0],
-  [110.0, 220.0, 261.63, 329.63],
-  [87.31, 220.0, 261.63, 349.23],
-];
-// Pentatonic melody (0 = rest), 16 eighths per chord.
-const MELODY = [
-  659, 0, 784, 0, 659, 587, 523, 0, 587, 0, 659, 0, 0, 0, 0, 0,
-  587, 0, 659, 0, 587, 523, 494, 0, 523, 0, 587, 0, 0, 0, 0, 0,
-  523, 0, 659, 0, 784, 0, 880, 784, 659, 0, 587, 0, 523, 0, 0, 0,
-  440, 0, 523, 0, 587, 0, 659, 0, 587, 0, 523, 0, 0, 0, 0, 0,
-];
+// Chord shapes: root (bass) + chord tones.
+const C_ = [130.81, 261.63, 329.63, 392.0];
+const G_ = [98.0, 246.94, 293.66, 392.0];
+const Am = [110.0, 220.0, 261.63, 329.63];
+const F_ = [87.31, 220.0, 261.63, 349.23];
+const D7 = [146.83, 293.66, 369.99, 523.25];
+
+// Normal tune: I–V–vi–IV in C major, pentatonic melody (0 = rest), 16 eighths per chord.
+const LOFI = {
+  bpm: 96, chordLen: 16, bells: false,
+  chords: [C_, G_, Am, F_],
+  melody: [
+    659, 0, 784, 0, 659, 587, 523, 0, 587, 0, 659, 0, 0, 0, 0, 0,
+    587, 0, 659, 0, 587, 523, 494, 0, 523, 0, 587, 0, 0, 0, 0, 0,
+    523, 0, 659, 0, 784, 0, 880, 784, 659, 0, 587, 0, 523, 0, 0, 0,
+    440, 0, 523, 0, 587, 0, 659, 0, 587, 0, 523, 0, 0, 0, 0, 0,
+  ],
+};
+
+// Christmas tune: "Jingle Bells" chorus (public domain), one chord per bar of 8 eighths,
+// with sleigh bells shaking on the beat.
+const [E, F, G, Cn, D] = [659.25, 698.46, 783.99, 523.25, 587.33];
+const JINGLE = {
+  bpm: 112, chordLen: 8, bells: true,
+  chords: [C_, C_, C_, C_, F_, C_, D7, G_, C_, C_, C_, C_, F_, C_, G_, C_],
+  melody: [
+    E, 0, E, 0, E, 0, 0, 0,   E, 0, E, 0, E, 0, 0, 0,
+    E, 0, G, 0, Cn, 0, 0, D,  E, 0, 0, 0, 0, 0, 0, 0,
+    F, 0, F, 0, F, 0, 0, F,   F, 0, E, 0, E, 0, E, E,
+    E, 0, D, 0, D, 0, E, 0,   D, 0, 0, 0, G, 0, 0, 0,
+    E, 0, E, 0, E, 0, 0, 0,   E, 0, E, 0, E, 0, 0, 0,
+    E, 0, G, 0, Cn, 0, 0, D,  E, 0, 0, 0, 0, 0, 0, 0,
+    F, 0, F, 0, F, 0, 0, F,   F, 0, E, 0, E, 0, E, E,
+    G, 0, G, 0, F, 0, D, 0,   Cn, 0, 0, 0, 0, 0, 0, 0,
+  ],
+};
+
+const SONG = XMAS ? JINGLE : LOFI;
+const BEAT = 60 / SONG.bpm / 2; // eighth notes
+
+let noiseBuf: AudioBuffer | null = null;
+/** Sleigh-bell shake: a short burst of high-passed noise. */
+function bell(t0: number, vol: number) {
+  if (!ctx || !musicGain) return;
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.15), ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 7000;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+  src.connect(hp).connect(g).connect(musicGain);
+  src.start(t0);
+  src.stop(t0 + 0.15);
+}
 
 function note(freq: number, t0: number, dur: number, type: OscillatorType, vol: number) {
   if (!ctx || !musicGain) return;
@@ -105,15 +152,17 @@ function note(freq: number, t0: number, dur: number, type: OscillatorType, vol: 
 function scheduleMusic() {
   if (!ctx) return;
   while (nextBeat < ctx.currentTime + 0.3) {
-    const chord = CHORDS[Math.floor(beat / 16) % CHORDS.length];
-    const step = beat % 16;
+    const len = SONG.chordLen;
+    const chord = SONG.chords[Math.floor(beat / len) % SONG.chords.length];
+    const step = beat % len;
     if (step === 0) {
-      chord.slice(1).forEach((f) => note(f, nextBeat, BEAT * 15, 'sine', 0.035));
+      chord.slice(1).forEach((f) => note(f, nextBeat, BEAT * (len - 1), 'sine', 0.035));
     }
     if (step % 4 === 0) note(chord[0], nextBeat, BEAT * 3, 'triangle', 0.09);
-    const m = MELODY[beat % MELODY.length];
+    const m = SONG.melody[beat % SONG.melody.length];
     if (m) note(m, nextBeat, BEAT * 1.8, 'triangle', 0.05);
     if (step % 2 === 1) note(chord[1 + (step >> 1) % 3] * 2, nextBeat, BEAT * 0.6, 'sine', 0.018);
+    if (SONG.bells) bell(nextBeat, step % 2 === 0 ? 0.06 : 0.03);
     nextBeat += BEAT;
     beat++;
   }

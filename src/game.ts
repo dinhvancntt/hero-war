@@ -13,6 +13,8 @@ import {
 import { Pad } from './pad';
 import { Item } from './items';
 import { buildEnvironment } from './environment';
+import { buildSnow } from './snow';
+import { XMAS } from './season';
 import { buildArrow } from './models';
 import { Input } from './input';
 import { Hud } from './hud';
@@ -44,6 +46,7 @@ export class Game {
   private input: Input;
   private hud = new Hud();
   private env: ReturnType<typeof buildEnvironment>;
+  private snow: ReturnType<typeof buildSnow> | null = null;
   readonly player: Player;
 
   money = 0;
@@ -132,8 +135,10 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
-    this.scene.background = new THREE.Color(0x9ad7f0);
-    this.scene.fog = new THREE.Fog(0x9ad7f0, 38, 75);
+    // Paler winter sky during the Christmas season.
+    const sky = XMAS ? 0xc4dfec : 0x9ad7f0;
+    this.scene.background = new THREE.Color(sky);
+    this.scene.fog = new THREE.Fog(sky, 38, 75);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9c7a4f, 1.2));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -144,6 +149,7 @@ export class Game {
     this.scene.add(this.sun, this.sun.target);
 
     this.env = buildEnvironment(this.scene);
+    if (XMAS) this.snow = buildSnow(this.scene);
     this.input = new Input(canvas, document.getElementById('joy-base')!, document.getElementById('joy-knob')!);
     this.input.onFirstInput = () => { unlockAudio(); this.hud.hideHint(); };
     canvas.addEventListener('pointerdown', unlockAudio);
@@ -335,6 +341,7 @@ export class Game {
     this.updatePads(dt);
     updateFx(dt);
     this.env.update(this.time);
+    this.snow?.update(dt, this.time, this.camTarget);
     this.updateArrow(dt);
     this.updateCamera(dt);
     this.hud.update(dt, this.money);

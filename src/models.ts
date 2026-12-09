@@ -1,6 +1,7 @@
 // Procedural low-poly models (no external 3D assets). Swap these for real GLB models later if you want.
 import * as THREE from 'three';
 import type { ItemType } from './config';
+import { XMAS } from './season';
 
 type MatOpts = { emissive?: number; ei?: number; metal?: number; rough?: number; opacity?: number; double?: boolean; flat?: boolean };
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -247,7 +248,18 @@ export function buildCharacter(s: CharStyle): Character {
     }
   }
 
-  if (ex.has('crown')) {
+  if (XMAS) {
+    // Santa hat: white fur brim, red cone flopping backwards, white pompom.
+    const hat = new THREE.Group();
+    hat.position.set(0, ex.has('helmet') ? 0.24 : 0.2, -0.02);
+    hat.rotation.x = -0.25;
+    hat.add(part(G.cyl, 0xf8f9fa, 0.33, 0.1, 0.33, 0, 0, 0, { rough: 1 }));
+    const cone = part(G.cone, 0xd62828, 0.28, 0.42, 0.28, 0, 0.24, -0.04);
+    cone.rotation.x = -0.45;
+    hat.add(cone);
+    hat.add(part(G.sphere, 0xffffff, 0.09, 0.09, 0.09, 0, 0.4, -0.2, { rough: 1 }));
+    head.add(hat);
+  } else if (ex.has('crown')) {
     const cr = new THREE.Group();
     cr.position.y = 0.33;
     const gold = { metal: 0.8, rough: 0.25 };
