@@ -46,4 +46,54 @@ export class Hud {
   }
 
   hideHint() { this.hintEl.classList.add('hide'); }
+
+  // ------------------------------------------------------------------ ad boost button
+  private boostBtn = document.getElementById('btn-boost')!;
+  private boostText = '';
+  onBoost: () => void = () => {};
+
+  constructor() {
+    this.boostBtn.addEventListener('click', () => this.onBoost());
+  }
+
+  /** Shows "x2 2:59" while the boost runs, otherwise an offer to watch an ad. */
+  setBoost(secondsLeft: number, busy: boolean) {
+    const s = Math.ceil(secondsLeft);
+    const txt = busy ? '📺 …' : s > 0 ? `🚀 x2 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '📺 x2 Income';
+    if (txt === this.boostText) return;
+    this.boostText = txt;
+    this.boostBtn.textContent = txt;
+    this.boostBtn.classList.toggle('active', s > 0);
+  }
+
+  // ------------------------------------------------------------------ rush hour banner
+  private rushEl = document.getElementById('rush')!;
+  private rushText = '';
+  setRush(secondsLeft: number) {
+    const s = Math.ceil(secondsLeft);
+    const txt = s > 0 ? `🔥 RUSH ${s}s` : '';
+    if (txt === this.rushText) return;
+    this.rushText = txt;
+    this.rushEl.textContent = txt;
+    this.rushEl.classList.toggle('show', s > 0);
+  }
+
+  // ------------------------------------------------------------------ offline earnings
+  showOffline(amount: number, seconds: number, mult: number, collect: (double: boolean) => void) {
+    const box = document.getElementById('offline')!;
+    const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+    document.getElementById('offline-time')!.textContent = h > 0 ? `${h}h ${m}m` : `${m}m`;
+    document.getElementById('offline-amount')!.textContent = `$${fmt(amount)}`;
+    const dbl = document.getElementById('offline-double')!;
+    dbl.textContent = `📺 Collect x${mult}`;
+    const take = document.getElementById('offline-take')!;
+    const done = (double: boolean) => {
+      box.classList.remove('show');
+      dbl.onclick = take.onclick = null;
+      collect(double);
+    };
+    dbl.onclick = () => done(true);
+    take.onclick = () => done(false);
+    box.classList.add('show');
+  }
 }

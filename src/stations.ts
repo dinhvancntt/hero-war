@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
-  CUSTOMER_LANE_X, CUSTOMER_SPAWN_Z, ITEM_ICON, ITEM_PRICE,
+  CUSTOMER_LANE_X, ITEM_ICON, ITEM_PRICE, LEVEL_PRICE, LEVEL_SPEED, PATIENCE, RUSH, VIP, lane,
   type AltarDef, type CounterDef, type ItemType, type ProcessorDef, type SourceDef,
 } from './config';
 import { Item, Pile, gridLayout, zoneLayout, type Layout } from './items';
-import { buildAltar, buildCutter, buildDock, buildStall, buildSushiBar } from './models';
-import { makeTextSprite, zoneOutline } from './textures';
+import { buildAltar, buildCutter, buildDock, buildFryer, buildPond, buildStall, buildSushiBar } from './models';
+import { disposeSprite, makeTextSprite, zoneOutline } from './textures';
 import { burst, floatText, world } from './fx';
 import { Customer } from './entities';
 import { sfx } from './audio';
@@ -20,7 +20,23 @@ export interface Station {
   group: THREE.Group; zones: Zone[]; colliders: Collider[];
   inZone?: Zone; outZone?: Zone;
   update(dt: number, game: Game): void;
+  /** Machines only: apply an upgrade level (1..MAX_LEVEL). */
+  setLevel?(level: number): void;
 }
+
+/** Camera-facing sign that can be re-rendered (e.g. when the station levels up). */
+class Sign {
+  private sprite: THREE.Sprite | null = null;
+  constructor(private parent: THREE.Object3D, private pos: THREE.Vector3, private opts: Parameters<typeof makeTextSprite>[1]) {}
+  set(text: string) {
+    if (this.sprite) { this.sprite.removeFromParent(); disposeSprite(this.sprite); }
+    this.sprite = makeTextSprite(text, this.opts);
+    this.sprite.position.copy(this.pos);
+    this.parent.add(this.sprite);
+  }
+}
+
+const lvLabel = (l: number) => `Lv${l}`;
 
 export const insideZone = (z: Zone, x: number, zz: number) => Math.abs(x - z.x) <= z.hw && Math.abs(zz - z.z) <= z.hd;
 
@@ -54,31 +70,60 @@ export class SourceStation implements Station {
   readonly zones: Zone[] = [];
   readonly colliders: Collider[] = [];
   readonly outZone: Zone;
-  private boat: THREE.Object3D;
+  private bob: THREE.Object3D;
+  private spawnAt: THREE.Vector3;
+  private pond: boolean;
+  private sign: Sign;
+  private speed = 1;
   private t = 0;
   private time = Math.random() * 10;
 
   constructor(public def: SourceDef, scene: THREE.Scene, prefill = 6) {
     this.group = stationGroup(scene, def.pos.x, def.pos.z);
-    const dock = buildDock(!!def.barrel);
-    this.group.add(dock.group);
-    this.boat = dock.boat;
-    this.outZone = makeZone(this.group, def.pos.x, def.pos.z, 2.8, 2.8, 'pickup', def.capacity, zoneLayout(def.output), undefined, 0.11);
+    this.pond = def.style === 'pond';
+    const out = def.outPos ?? def.pos;
+    if (this.pond) {
+      const pond = buildPond();
+      this.group.add(pond.group);
+      this.bob = pond.water;
+      this.spawnAt = new THREE.Vector3(def.pos.x, 0.3, def.pos.z);
+      this.colliders.push({ x: def.pos.x, z: def.pos.z, hw: 1.75, hd: 1.75 });
+      this.outZone = makeZone(this.group, out.x, out.z, 2, 2, 'pickup', def.capacity, zoneLayout(def.output));
+      this.sign = new Sign(this.group, new THREE.Vector3(0, 1.6, 0), { bg: 'rgba(255,255,255,0.9)', color: '#1f618d', height: 0.5, size: 40 });
+    } else {
+      const dock = buildDock(!!def.barrel);
+      this.group.add(dock.group);
+      this.bob = dock.boat;
+      this.spawnAt = new THREE.Vector3(def.pos.x + 1.4, 0.4, def.pos.z - 4.4); // from the boat
+      this.outZone = makeZone(this.group, out.x, out.z, 2.8, 2.8, 'pickup', def.capacity, zoneLayout(def.output), undefined, 0.11);
+      this.sign = new Sign(this.group, new THREE.Vector3(0, 1.9, -1.8), { bg: 'rgba(255,255,255,0.9)', color: '#1f618d', height: 0.5, size: 40 });
+    }
     this.zones.push(this.outZone);
+    this.setLevel(1);
     for (let i = 0; i < prefill; i++) this.outZone.pile.spawn(def.output);
+  }
+
+  setLevel(level: number) {
+    this.speed = LEVEL_SPEED[level - 1];
+    this.outZone.pile.max = this.def.capacity + (level - 1) * 8;
+    this.sign.set(`${ITEM_ICON[this.def.output]} ${lvLabel(level)}`);
   }
 
   update(dt: number) {
     this.time += dt;
-    this.boat.position.y = -0.05 + Math.sin(this.time * 2) * 0.05;
-    this.boat.rotation.z = Math.sin(this.time * 1.4) * 0.05;
+    if (this.pond) {
+      this.bob.position.y = 0.05 + Math.sin(this.time * 1.5) * 0.015;
+    } else {
+      this.bob.position.y = -0.05 + Math.sin(this.time * 2) * 0.05;
+      this.bob.rotation.z = Math.sin(this.time * 1.4) * 0.05;
+    }
     this.t += dt;
-    if (this.t < this.def.interval) return;
+    if (this.t < this.def.interval / this.speed) return;
     this.t = 0;
     const p = this.outZone.pile;
     if (p.total >= p.max) return;
     const it = new Item(this.def.output);
-    it.mesh.position.set(this.def.pos.x + 1.4, 0.4, this.def.pos.z - 4.4); // from the boat
+    it.mesh.position.copy(this.spawnAt);
     world.scene.add(it.mesh);
     p.receive(it, 0.55, 1.8);
   }
@@ -93,11 +138,13 @@ export class ProcessorStation implements Station {
   readonly outZone: Zone;
   private workPile: Pile;
   private tool: THREE.Object3D;
+  private sign: Sign;
+  private speed = 1;
   private t = 0;
 
   constructor(public def: ProcessorDef, scene: THREE.Scene) {
     this.group = stationGroup(scene, def.pos.x, def.pos.z);
-    const model = def.style === 'cutter' ? buildCutter() : buildSushiBar();
+    const model = def.style === 'cutter' ? buildCutter() : def.style === 'fryer' ? buildFryer() : buildSushiBar();
     this.group.add(model.group);
     this.tool = model.tool;
     this.workPile = new Pile(model.work, () => new THREE.Vector3(), 1);
@@ -105,9 +152,15 @@ export class ProcessorStation implements Station {
     this.outZone = makeZone(this.group, def.outPos.x, def.outPos.z, 2, 2, 'pickup', def.capacity, zoneLayout(def.output));
     this.zones.push(this.inZone, this.outZone);
     this.colliders = [{ x: def.pos.x, z: def.pos.z, hw: 1.25, hd: 0.72 }];
-    const sign = makeTextSprite(`${ITEM_ICON[def.input]} ➜ ${ITEM_ICON[def.output]}`, { bg: 'rgba(255,255,255,0.9)', color: '#3b2a14', height: 0.5, size: 40 });
-    sign.position.set(0, 2.6, -0.4);
-    this.group.add(sign);
+    this.sign = new Sign(this.group, new THREE.Vector3(0, 2.75, -0.4), { bg: 'rgba(255,255,255,0.9)', color: '#3b2a14', height: 0.5, size: 40 });
+    this.setLevel(1);
+  }
+
+  setLevel(level: number) {
+    this.speed = LEVEL_SPEED[level - 1];
+    this.inZone.pile.max = 24 + (level - 1) * 8;
+    this.outZone.pile.max = this.def.capacity + (level - 1) * 10;
+    this.sign.set(`${ITEM_ICON[this.def.input]} ➜ ${ITEM_ICON[this.def.output]}  ${lvLabel(level)}`);
   }
 
   update(dt: number) {
@@ -119,8 +172,8 @@ export class ProcessorStation implements Station {
     }
     if (wp.items.length === 1) {
       this.t += dt;
-      this.tool.rotation.z = 0.15 + Math.abs(Math.sin(this.t * 12)) * 0.9;
-      if (this.t >= this.def.interval) {
+      this.tool.rotation.z = 0.15 + Math.abs(Math.sin(this.t * 12 * this.speed)) * 0.9;
+      if (this.t >= this.def.interval / this.speed) {
         this.t = 0;
         const old = wp.pop()!;
         const p = old.mesh.position.clone();
@@ -148,6 +201,8 @@ export class CounterStation implements Station {
   private queue: Customer[] = [];
   private leaving: Customer[] = [];
   private spawnT = 1;
+  private sign: Sign;
+  private level = 1;
 
   constructor(public def: CounterDef, scene: THREE.Scene) {
     this.group = stationGroup(scene, def.pos.x, def.pos.z);
@@ -159,49 +214,121 @@ export class CounterStation implements Station {
     this.cashZone = makeZone(this.group, def.cashPos.x, def.cashPos.z, 2, 1.6, 'cash', 9999, zoneLayout('cash'));
     this.zones = [this.inZone, this.cashZone];
     this.colliders = [{ x: def.pos.x, z: def.pos.z, hw: 1.35, hd: 0.72 }];
-    const sign = makeTextSprite(`${ITEM_ICON[def.item]} $${ITEM_PRICE[def.item]}`, { bg: 'rgba(255,255,255,0.92)', color: '#2e7d32', height: 0.55, size: 44 });
-    sign.position.set(1.25, 2.65, -0.55);
-    this.group.add(sign);
+    this.sign = new Sign(this.group, new THREE.Vector3(1.25, 2.65, -0.55), { bg: 'rgba(255,255,255,0.92)', color: '#2e7d32', height: 0.55, size: 44 });
+    this.setLevel(1);
+  }
+
+  /** Price of one item before the hero / ad multipliers. */
+  get price() { return (ITEM_PRICE[this.def.item] ?? 1) * LEVEL_PRICE[this.level - 1]; }
+  private get speed() { return LEVEL_SPEED[this.level - 1]; }
+  private maxQueue(rush: boolean) { return (this.level >= 3 ? 5 : 4) + (rush ? RUSH.extraQueue : 0); }
+  /** Customers walking around the whole map (all counters) — keeps crowds under control. */
+  static live = 0;
+  static readonly MAX_LIVE = 14;
+  /** Seconds until this counter may get another VIP. */
+  private vipT = VIP.cooldown;
+
+  /** Items the current queue still wants that the shelf can't cover yet. */
+  private get shortfall() {
+    let want = 0;
+    for (const c of this.queue) want += c.want - c.got;
+    return want - this.shelf.items.length;
+  }
+
+  setLevel(level: number) {
+    this.level = level;
+    this.shelf.max = 30 + (level - 1) * 10;
+    this.sign.set(`${ITEM_ICON[this.def.item]} $${Math.round(this.price)}  ${lvLabel(level)}`);
   }
 
   private slot(i: number) {
     return new THREE.Vector3(this.def.queuePos.x, 0, this.def.queuePos.z + i * 1.1);
   }
 
+  private exitPath(c: Customer) {
+    return [new THREE.Vector3(CUSTOMER_LANE_X, 0, c.pos.z), new THREE.Vector3(CUSTOMER_LANE_X, 0, lane.spawnZ)];
+  }
+
+  private spawnCustomer(game: Game) {
+    const rush = game.rush;
+    const vip = game.vipReady && this.vipT <= 0 && !this.queue.some((c) => c.vip) && Math.random() < VIP.chance;
+    let want: number, patience: number;
+    if (vip) {
+      this.vipT = VIP.cooldown;
+      want = VIP.minWant + Math.floor(Math.random() * (VIP.maxWant - VIP.minWant + 1));
+      patience = VIP.patience;
+    } else {
+      const maxWant = 3 + Math.floor((this.level - 1) / 2);
+      want = 1 + Math.floor(Math.random() * maxWant);
+      patience = (PATIENCE.base + want * PATIENCE.perItem) * (rush ? RUSH.patienceMult : 1);
+    }
+    // Customers further back in a long line get a little extra time.
+    patience += this.queue.length * 3;
+    CounterStation.live++;
+    const c = new Customer(world.scene, this.def.item, want, patience, vip);
+    const s = this.slot(this.queue.length);
+    c.pos.set(CUSTOMER_LANE_X, 0, lane.spawnZ);
+    c.setPath([new THREE.Vector3(CUSTOMER_LANE_X, 0, s.z), s]);
+    this.queue.push(c);
+    if (vip) game.noteVip(this.def.item, want);
+  }
+
   update(dt: number, game: Game) {
+    const rush = game.rush;
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.queue.length < 4) {
-      this.spawnT = 2.2 + Math.random() * 2.8;
-      const c = new Customer(world.scene, this.def.item, 1 + Math.floor(Math.random() * 3));
-      const s = this.slot(this.queue.length);
-      c.pos.set(CUSTOMER_LANE_X, 0, CUSTOMER_SPAWN_Z);
-      c.setPath([new THREE.Vector3(CUSTOMER_LANE_X, 0, s.z), s]);
-      this.queue.push(c);
+    this.vipT -= dt;
+    // Don't let a crowd build up: limited line length, a global cap, and no new
+    // customers while the shelf is already well short of what the line wants.
+    // During a rush the limits loosen and customers come much faster.
+    if (
+      this.spawnT <= 0 &&
+      this.queue.length < this.maxQueue(rush) &&
+      CounterStation.live < CounterStation.MAX_LIVE + (rush ? RUSH.extraLive : 0) &&
+      (rush || this.shortfall < 4)
+    ) {
+      this.spawnT = (2.6 + Math.random() * 2.4) / Math.sqrt(this.speed) / (rush ? RUSH.spawnMult : 1);
+      this.spawnCustomer(game);
     }
     for (const c of this.queue) c.update(dt);
     for (const c of this.leaving) c.update(dt);
+
+    // Out of patience → walk off angry, no sale. Whatever they already took is lost.
+    let left = false;
+    this.queue = this.queue.filter((c) => {
+      if (!c.wait(dt)) return true;
+      c.leave(this.exitPath(c), true);
+      this.leaving.push(c);
+      game.noteLostCustomer(c);
+      left = true;
+      return false;
+    });
+    if (left) this.queue.forEach((c, i) => c.setPath([this.slot(i)]));
 
     const f = this.queue[0];
     if (f && f.arrived) {
       if (f.got < f.want) {
         f.buyT += dt;
-        if (f.buyT >= 0.3 && this.shelf.items.length > 0) {
+        if (f.buyT >= 0.3 / this.speed && this.shelf.items.length > 0) {
           f.buyT = 0;
           f.bag.receive(this.shelf.pop()!, 0.3, 0.9);
-          f.got++;
-          f.refresh();
+          f.served(PATIENCE.refundPerItem);
         }
       } else if (f.bag.incoming === 0) {
-        const value = Math.round((ITEM_PRICE[this.def.item] ?? 1) * game.incomeMult);
-        for (let i = 0; i < f.want; i++) {
-          const bill = new Item('cash', value);
+        const bonus = (f.vip ? VIP.priceMult : 1) * (rush ? RUSH.priceMult : 1);
+        const value = Math.round(this.price * game.incomeMult * bonus);
+        const bills = Math.min(f.want, 12);
+        const per = Math.round((value * f.want) / bills);
+        for (let i = 0; i < bills; i++) {
+          const bill = new Item('cash', per);
           bill.mesh.position.copy(f.pos).setY(1.1);
           world.scene.add(bill.mesh);
           this.cashZone.pile.receive(bill, 0.4 + i * 0.07, 1.4);
         }
-        floatText(`+$${value * f.want}`, f.pos.clone().setY(2.8), '#7CFC00');
+        const total = per * bills;
+        floatText(`${f.vip ? '👑 ' : ''}+$${total}`, f.pos.clone().setY(2.8), f.vip ? '#ffd43b' : '#7CFC00');
         sfx.sold();
-        f.leave([new THREE.Vector3(CUSTOMER_LANE_X, 0, f.pos.z), new THREE.Vector3(CUSTOMER_LANE_X, 0, CUSTOMER_SPAWN_Z)]);
+        game.noteSale(total, bonus);
+        f.leave(this.exitPath(f));
         this.leaving.push(f);
         this.queue.shift();
         this.queue.forEach((c, i) => c.setPath([this.slot(i)]));
@@ -210,6 +337,7 @@ export class CounterStation implements Station {
     this.leaving = this.leaving.filter((c) => {
       if (!c.gone) return true;
       c.dispose();
+      CounterStation.live--;
       return false;
     });
   }

@@ -23,10 +23,24 @@
     </div>
 
     <div id="menu">
+      <button id="btn-music" aria-label="Music">🎵</button>
       <button id="btn-sound" aria-label="Sound">🔊</button>
       <button id="btn-reset" aria-label="Reset">⟲</button>
     </div>
 
+    <button id="btn-boost">📺 x2 Income</button>
+
+    <div id="offline">
+      <div class="card">
+        <div class="title">Welcome back!</div>
+        <div class="sub">Your shop earned while you were away (<span id="offline-time"></span>)</div>
+        <div id="offline-amount" class="amount"></div>
+        <button id="offline-double" class="primary">📺 Collect x2</button>
+        <button id="offline-take" class="secondary">Collect</button>
+      </div>
+    </div>
+
+    <div id="rush"></div>
     <div id="toast"></div>
     <div id="hint">Drag anywhere to move</div>
     <div id="joy-base"><div id="joy-knob"></div></div>

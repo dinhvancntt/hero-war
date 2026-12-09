@@ -87,6 +87,31 @@ export function makeItemMesh(type: ItemType): THREE.Group {
       g.add(part(G.box, 0x1b3a1b, 0.06, 0.075, 0.24, 0.0, 0.1, 0));
       break;
     }
+    case 'shrimp': {
+      // curled body: a few segments along an arc
+      for (let k = 0; k < 5; k++) {
+        const a = -0.9 + k * 0.45;
+        const r = 0.15;
+        g.add(part(G.sphere, k % 2 ? 0xff7f50 : 0xff6b3d, 0.085 - k * 0.008, 0.07, 0.085 - k * 0.008,
+          Math.cos(a) * r, 0.075, Math.sin(a) * r, { rough: 0.45 }));
+      }
+      const tail = part(G.cone, 0xff4500, 0.07, 0.12, 0.03, Math.cos(1.3) * 0.15, 0.075, Math.sin(1.3) * 0.15 + 0.07);
+      tail.rotation.x = Math.PI / 2;
+      g.add(tail);
+      g.add(part(G.sphere, 0x111111, 0.02, 0.02, 0.02, Math.cos(-0.9) * 0.15 + 0.06, 0.11, Math.sin(-0.9) * 0.15 - 0.02));
+      break;
+    }
+    case 'tempura': {
+      const body = part(G.sphere, 0xe9b44c, 0.3, 0.09, 0.1, 0, 0.07, 0, { rough: 0.95, flat: true });
+      g.add(body);
+      for (let k = 0; k < 6; k++) {
+        g.add(part(G.ico, 0xf6d27a, 0.04, 0.035, 0.04, -0.22 + k * 0.09, 0.13, (k % 2 ? 1 : -1) * 0.04, { flat: true }));
+      }
+      const tail = part(G.cone, 0xe74c3c, 0.07, 0.12, 0.03, 0.34, 0.08, 0);
+      tail.rotation.z = -Math.PI / 2;
+      g.add(tail);
+      break;
+    }
     case 'cash': {
       g.add(part(G.box, 0x2ecc71, 0.38, 0.07, 0.2, 0, 0.035, 0));
       g.add(part(G.box, 0x1e8449, 0.12, 0.072, 0.12, 0, 0.035, 0));
@@ -310,6 +335,51 @@ export function buildSushiBar() {
   work.position.set(-0.3, 0.99, 0);
   g.add(work);
   return { group: g, tool, work };
+}
+
+/** Deep fryer: a steel pot of bubbling oil; `tool` is the frying basket. */
+export function buildFryer() {
+  const g = table(0x95a5a6, 0x566573);
+  g.add(part(G.cyl, 0x7f8c8d, 0.5, 0.42, 0.5, 0.55, 1.15, 0, { metal: 0.6, rough: 0.35 }));
+  g.add(part(G.cyl, 0xf5b041, 0.44, 0.02, 0.44, 0.55, 1.36, 0, { emissive: 0xf39c12, ei: 0.35, rough: 0.2 }));
+  for (let k = 0; k < 4; k++) {
+    g.add(part(G.sphere, 0xfdebd0, 0.05, 0.03, 0.05, 0.55 + Math.cos(k * 1.7) * 0.25, 1.38, Math.sin(k * 1.7) * 0.25));
+  }
+  g.add(part(G.box, 0xfdfefe, 0.9, 0.04, 0.6, -0.55, 0.97, 0));
+  // hood
+  for (const x of [-1.1, 1.1]) g.add(part(G.box, 0x566573, 0.1, 2.1, 0.1, x, 1.05, -0.6));
+  g.add(part(G.box, 0xb3b6b7, 2.6, 0.3, 0.9, 0, 2.2, -0.35, { metal: 0.5, rough: 0.4 }));
+  const tool = new THREE.Group();
+  tool.position.set(0.55, 1.45, 0.3);
+  tool.add(part(G.box, 0x2c3e50, 0.06, 0.06, 0.45, 0, 0.1, 0.2));
+  tool.add(part(G.box, 0xd5d8dc, 0.3, 0.14, 0.3, 0, -0.05, -0.1, { metal: 0.6, rough: 0.4 }));
+  g.add(tool);
+  const work = new THREE.Object3D();
+  work.position.set(-0.55, 1.0, 0);
+  g.add(work);
+  return { group: g, tool, work };
+}
+
+/** Shrimp pond: rocky ring with water; shrimp hop out of `spout`. */
+export function buildPond() {
+  const g = new THREE.Group();
+  const water = part(G.cyl, 0x2e86c1, 1.6, 0.08, 1.6, 0, 0.05, 0, { rough: 0.15, metal: 0.2, emissive: 0x1b4f72, ei: 0.3 });
+  water.castShadow = false;
+  g.add(water);
+  g.add(part(G.cyl, 0x6e5a3e, 1.65, 0.04, 1.65, 0, 0.01, 0));
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2;
+    const s = 0.28 + ((k * 7) % 5) * 0.03;
+    g.add(part(G.ico, k % 3 ? 0x95a5a6 : 0x7f8c8d, s, s * 0.7, s, Math.cos(a) * 1.75, 0.12, Math.sin(a) * 1.75, { flat: true }));
+  }
+  for (const [x, z] of [[-0.6, 0.5], [0.7, -0.4], [0.1, 0.9]]) {
+    g.add(part(G.cyl, 0x27ae60, 0.28, 0.02, 0.28, x, 0.1, z));
+  }
+  g.add(part(G.sphere, 0xff79c6, 0.08, 0.06, 0.08, -0.6, 0.14, 0.5));
+  const spout = new THREE.Object3D();
+  spout.position.set(0, 0.2, 0);
+  g.add(spout);
+  return { group: g, spout, water };
 }
 
 /** Selling counter. Items for sale sit on `shelf`. */

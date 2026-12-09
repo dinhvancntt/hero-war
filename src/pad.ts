@@ -5,7 +5,8 @@ import { popIn } from './fx';
 /** A ground square you stand on to pay for something (build / hire / evolve). */
 export class Pad {
   readonly group = new THREE.Group();
-  private visual = new PadVisual(2.5);
+  private visual: PadVisual;
+  private half: number;
   private drawn = -1;
   private pulse = 1;
   standT = 0;
@@ -24,7 +25,11 @@ export class Pad {
     readonly title: string,
     readonly total: number,
     public paid: number,
+    size = 2.5,
+    fill?: string,
   ) {
+    this.visual = new PadVisual(size, fill);
+    this.half = size / 2;
     this.group.add(this.visual.mesh);
     this.group.position.set(x, 0.035, z);
     scene.add(this.group);
@@ -33,7 +38,7 @@ export class Pad {
   }
 
   get remaining() { return Math.max(0, this.total - this.paid); }
-  inside(px: number, pz: number) { return Math.abs(px - this.x) < 1.25 && Math.abs(pz - this.z) < 1.25; }
+  inside(px: number, pz: number) { return Math.abs(px - this.x) < this.half && Math.abs(pz - this.z) < this.half; }
 
   redraw() {
     const r = Math.ceil(this.remaining);

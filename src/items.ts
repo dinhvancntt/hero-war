@@ -33,6 +33,8 @@ export function zoneLayout(t: ItemType): Layout {
     case 'fish': return gridLayout(2, 4, 0.95, 0.38);
     case 'steak': return gridLayout(3, 3, 0.46, 0.46);
     case 'sushi': return gridLayout(3, 4, 0.44, 0.3);
+    case 'shrimp': return gridLayout(3, 3, 0.46, 0.46);
+    case 'tempura': return gridLayout(2, 5, 0.8, 0.28);
     case 'cash': return gridLayout(4, 4, 0.42, 0.26);
   }
 }

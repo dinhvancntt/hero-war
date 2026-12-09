@@ -161,10 +161,20 @@ export class Customer {
   private phase = 0;
   private heading = Math.PI;
   private t = 0;
+  /** Seconds of patience left / the full amount (counts down once at the queue spot). */
+  patience: number;
+  readonly maxPatience: number;
+  /** Left without buying (ran out of patience). */
+  angry = false;
 
-  constructor(scene: THREE.Scene, public item: ItemType, public want: number) {
+  constructor(
+    scene: THREE.Scene, public item: ItemType, public want: number,
+    patience: number, public vip = false,
+  ) {
+    this.patience = this.maxPatience = patience;
     this.char = buildCharacter({
-      shirt: pick(SHIRTS), pants: 0x34495e, hair: pick(HAIRS), skin: pick(SKINS), hairStyle: 'round', scale: 0.9,
+      shirt: vip ? 0xf1c40f : pick(SHIRTS), pants: vip ? 0x2c3e50 : 0x34495e, hair: pick(HAIRS), skin: pick(SKINS),
+      hairStyle: 'round', scale: vip ? 1.05 : 0.9,
     });
     this.group.add(this.char.root);
     const bagAnchor = new THREE.Object3D();
@@ -182,11 +192,31 @@ export class Customer {
   setPath(points: THREE.Vector3[]) { this.path = points.map((p) => p.clone()); }
 
   refresh() {
-    this.bubble.set(this.got >= this.want ? '😊' : `${ITEM_ICON[this.item]} ${this.want - this.got}`);
+    if (this.angry) { this.bubble.set('😠', undefined, this.vip); return; }
+    if (this.got >= this.want) { this.bubble.set(this.vip ? '🤩' : '😊', undefined, this.vip); return; }
+    const txt = `${this.vip ? '👑' : ITEM_ICON[this.item]} ${this.want - this.got}`;
+    this.bubble.set(txt, this.leaving ? undefined : this.patience / this.maxPatience, this.vip);
   }
 
-  leave(points: THREE.Vector3[]) {
+  /** Burns patience; returns true when it just ran out. */
+  wait(dt: number) {
+    if (this.leaving || this.got >= this.want || this.path.length > 0) return false;
+    this.patience = Math.max(0, this.patience - dt);
+    this.refresh();
+    return this.patience <= 0;
+  }
+
+  /** Each item handed over calms them down a little. */
+  served(refund: number) {
+    this.got++;
+    this.patience = Math.min(this.maxPatience, this.patience + refund);
+    this.refresh();
+  }
+
+  leave(points: THREE.Vector3[], angry = false) {
     this.leaving = true;
+    this.angry = angry;
+    if (angry) this.speed *= 1.3;
     this.refresh();
     this.setPath(points);
   }

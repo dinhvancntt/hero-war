@@ -59,7 +59,7 @@ export class PadVisual {
   readonly mesh: THREE.Mesh;
   private ctx: CanvasRenderingContext2D;
   private tex: THREE.CanvasTexture;
-  constructor(size: number) {
+  constructor(size: number, private fill = 'rgba(70,45,20,0.5)') {
     const { canvas, ctx } = makeCanvas(256, 256);
     this.ctx = ctx;
     this.tex = canvasTexture(canvas);
@@ -74,7 +74,7 @@ export class PadVisual {
     const c = this.ctx;
     c.clearRect(0, 0, 256, 256);
     roundRect(c, 10, 10, 236, 236, 34);
-    c.fillStyle = 'rgba(70,45,20,0.5)';
+    c.fillStyle = this.fill;
     c.fill();
     const p = total > 0 ? 1 - remaining / total : 0;
     if (p > 0) {
@@ -163,24 +163,47 @@ export class Bubble {
     this.sprite.scale.set(1.25, 0.78, 1);
     this.sprite.renderOrder = 9;
   }
-  set(text: string) {
-    if (text === this.last) return;
-    this.last = text;
+  /**
+   * `patience` (0..1) draws a timer bar under the text (green → red); omit it to hide the bar.
+   * `vip` gives the bubble a gold look.
+   */
+  set(text: string, patience?: number, vip = false) {
+    // Quantise the bar so the canvas is redrawn at most ~20 times over a customer's wait.
+    const p = patience === undefined ? -1 : Math.max(0, Math.min(1, Math.ceil(patience * 20) / 20));
+    const key = `${text}|${p}|${vip}`;
+    if (key === this.last) return;
+    this.last = key;
     const c = this.ctx;
     c.clearRect(0, 0, 160, 100);
     roundRect(c, 6, 6, 148, 70, 26);
-    c.fillStyle = '#ffffff';
+    c.fillStyle = vip ? '#ffe066' : '#ffffff';
     c.fill();
+    if (vip) {
+      c.lineWidth = 5;
+      c.strokeStyle = '#e8a200';
+      c.stroke();
+    }
     c.beginPath();
     c.moveTo(68, 74);
     c.lineTo(80, 94);
     c.lineTo(92, 74);
+    c.fillStyle = vip ? '#ffe066' : '#ffffff';
     c.fill();
-    c.font = `bold 42px ${EMOJI_FONT}`;
+    c.font = `bold ${p >= 0 ? 36 : 42}px ${EMOJI_FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = '#3b2a14';
-    c.fillText(text, 80, 43);
+    c.fillText(text, 80, p >= 0 ? 36 : 43);
+    if (p >= 0) {
+      roundRect(c, 26, 58, 108, 10, 5);
+      c.fillStyle = 'rgba(0,0,0,0.15)';
+      c.fill();
+      if (p > 0) {
+        roundRect(c, 26, 58, Math.max(10, 108 * p), 10, 5);
+        c.fillStyle = p > 0.5 ? '#2fb344' : p > 0.25 ? '#f59f00' : '#e03131';
+        c.fill();
+      }
+    }
     this.tex.needsUpdate = true;
   }
   dispose() {

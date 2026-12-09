@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { BUILDS, HERO_TIERS, type AltarDef, type BuildDef, type WorkerDef } from './config';
+import {
+  AD_BOOST, BOUNDS_BASE, BUILDS, CUSTOMER_SPAWN_Z_LAND, HERO_TIERS, ITEM_ICON, LAND_MAX_Z, MAX_LEVEL, OFFLINE,
+  RUSH, VIP, isMachine, type ItemType, lane, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
+} from './config';
+import { initAds, showRewarded } from './ads';
 import { world, updateFx, burst, floatText, flyObject, popIn } from './fx';
-import { Player, Worker } from './entities';
+import { Player, Worker, type Customer } from './entities';
 import {
   AltarStation, CounterStation, ProcessorStation, SourceStation, insideZone,
   type Collider, type Station, type Zone,
@@ -12,13 +16,23 @@ import { buildEnvironment } from './environment';
 import { buildArrow } from './models';
 import { Input } from './input';
 import { Hud } from './hud';
-import { sfx, unlockAudio, setMuted, isMuted } from './audio';
+import { sfx, unlockAudio, setMuted, isMuted, isMusicOn, setMusicOn, pauseMusic } from './audio';
 import { clamp } from './util';
 
 const SAVE_KEY = 'heroward_save_v1';
-interface SaveData { v: 1; money: number; tier: number; built: string[]; pads: Record<string, number> }
+interface SaveData {
+  v: 1; money: number; tier: number; built: string[]; pads: Record<string, number>;
+  levels?: Record<string, number>;
+  /** When the game was last saved (ms), for offline earnings. */
+  t?: number;
+  /** Estimated base income per second (without the ad boost). */
+  rate?: number;
+  /** Ad boost seconds left. */
+  boost?: number;
+}
 
-const BOUNDS = { minX: -8.4, maxX: 8.4, minZ: -12.6, maxZ: 12.5 };
+const BOUNDS = { ...BOUNDS_BASE };
+const UP_PREFIX = 'up:';
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -46,8 +60,65 @@ export class Game {
   private saveT = 0;
   private cashT = 0;
   private resetting = false;
+  private levels: Record<string, number> = {};
+  /** Ad boost: seconds left. */
+  private boostT = 0;
+  private adBusy = false;
+  /** Income tracking for offline earnings. */
+  private rate = 0;
+  private rateAcc = 0;
+  private rateT = 0;
+  private hiddenAt = 0;
 
-  get incomeMult() { return HERO_TIERS[this.tier].income; }
+  get boostMult() { return this.boostT > 0 ? AD_BOOST.mult : 1; }
+  get incomeMult() { return HERO_TIERS[this.tier].income * this.boostMult; }
+
+  /**
+   * Called by counters on every sale (value already includes all multipliers).
+   * `bonus` = rush / VIP extra, taken out so offline earnings use the normal rate.
+   */
+  noteSale(value: number, bonus = 1) { this.rateAcc += value / this.boostMult / bonus; }
+
+  // ------------------------------------------------------------------ difficulty: rush hour, VIPs, lost customers
+  /** Seconds until the next rush / seconds left in the current one. */
+  private rushT = RUSH.firstAfter;
+  private rushLeft = 0;
+  private lostT = 0;
+  get rush() { return this.rushLeft > 0; }
+  get vipReady() { return this.built.size >= VIP.minLevelBuilds; }
+
+  noteVip(item: ItemType, want: number) {
+    this.hud.toast(`👑 VIP wants ${want} ${ITEM_ICON[item]} — hurry, big tip!`, 2600);
+    sfx.build();
+  }
+
+  noteLostCustomer(c: Customer) {
+    sfx.angry();
+    floatText(c.vip ? '👑 VIP left!' : '😠 Too slow!', c.pos.clone().setY(2.8), '#ff6b6b');
+    // Explain the mechanic once in a while, not on every walk-out.
+    if (this.time - this.lostT > 40) {
+      this.lostT = this.time;
+      this.hud.toast('😠 A customer gave up — keep the stalls stocked!', 2600);
+    }
+  }
+
+  private updateRush(dt: number) {
+    if (this.rushLeft > 0) {
+      this.rushLeft = Math.max(0, this.rushLeft - dt);
+      if (this.rushLeft === 0) {
+        this.rushT = RUSH.every + (Math.random() * 2 - 1) * RUSH.jitter;
+        this.hud.toast('✅ Rush hour over!', 1800);
+      }
+    } else if (this.built.size >= RUSH.minBuilt) {
+      this.rushT -= dt;
+      if (this.rushT <= 0) {
+        this.rushLeft = RUSH.seconds;
+        this.hud.toast(`🔥 RUSH HOUR! Prices x${RUSH.priceMult}`, 2600);
+        sfx.evolve();
+      }
+    }
+    this.hud.setRush(this.rushLeft);
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     world.scene = this.scene;
@@ -79,18 +150,25 @@ export class Game {
     this.scene.add(this.arrow);
 
     const saved = this.load();
-    for (const def of BUILDS) if (def.cost === 0 || saved.has(def.id)) this.construct(def, false);
+    for (const def of BUILDS) if (def.cost === 0 || saved.data?.built.includes(def.id)) this.construct(def, false);
     this.applyTier(false);
     this.refreshPads();
     this.hud.setMoneyNow(this.money);
-    if (saved.size === 0) this.hud.toast('🐟 Grab fish → 🔪 cut → 🥩 sell!', 3500);
+    if (!saved.data) this.hud.toast('🐟 Grab fish → 🔪 cut → 🥩 sell!', 3500);
 
     this.camTarget.copy(this.player.pos);
     this.setupUi();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    document.addEventListener('visibilitychange', () => {
+      pauseMusic(document.hidden);
+      if (document.hidden) { this.hiddenAt = Date.now(); this.save(); }
+      else if (this.hiddenAt && !this.adBusy) { this.offerOffline(Date.now() - this.hiddenAt); this.hiddenAt = 0; }
+    });
     window.addEventListener('pagehide', () => this.save());
+
+    initAds();
+    if (saved.data?.t) this.offerOffline(Date.now() - saved.data.t);
   }
 
   start() {
@@ -120,9 +198,19 @@ export class Game {
       this.stations.set(def.id, st);
       this.colliders.push(...st.colliders);
       this.zones.push(...st.zones);
+      st.setLevel?.(this.levelOf(def.id));
       if (animate) popIn(st.group, 0.5);
     }
+    if (def.kind === 'land') this.openLand();
     this.built.add(def.id);
+  }
+
+  private levelOf(id: string) { return clamp(this.levels[id] ?? 1, 1, MAX_LEVEL); }
+
+  private openLand() {
+    this.env.setLand(true);
+    BOUNDS.maxZ = LAND_MAX_Z;
+    lane.spawnZ = CUSTOMER_SPAWN_Z_LAND;
   }
 
   private spawnWorker(def: WorkerDef, animate: boolean) {
@@ -155,6 +243,16 @@ export class Game {
       const key = `evolve${this.tier + 1}`;
       this.pads.push(new Pad(this.scene, 'evolve', key, altar.evolvePos.x, altar.evolvePos.z, '⭐', `Evolve: ${next.name}`, next.cost, this.padProgress[key] ?? 0));
     }
+    // machine upgrades
+    for (const def of BUILDS) {
+      if (!isMachine(def) || !this.built.has(def.id)) continue;
+      const id = UP_PREFIX + def.id;
+      const level = this.levelOf(def.id);
+      if (level >= MAX_LEVEL || this.pads.some((p) => p.id === id)) continue;
+      const key = `${id}:${level + 1}`;
+      this.pads.push(new Pad(this.scene, id, key, def.upPos.x, def.upPos.z, '⬆️', `${def.name} Lv${level + 1}`,
+        upgradeCost(def, level), this.padProgress[key] ?? 0, 1.7, 'rgba(30,90,170,0.55)'));
+    }
   }
 
   private completePad(pad: Pad) {
@@ -166,6 +264,15 @@ export class Game {
       this.tier++;
       this.applyTier(true);
       this.hud.toast(`⭐ Evolved into ${HERO_TIERS[this.tier].name}!`, 2800);
+    } else if (pad.id.startsWith(UP_PREFIX)) {
+      const id = pad.id.slice(UP_PREFIX.length);
+      const def = BUILDS.find((b): b is MachineDef => b.id === id && isMachine(b))!;
+      const level = this.levelOf(id) + 1;
+      this.levels[id] = level;
+      this.stations.get(id)?.setLevel?.(level);
+      sfx.build();
+      floatText(`LEVEL ${level}!`, at.clone().setY(2.4), '#7fd3ff', 0.8);
+      this.hud.toast(`⬆️ ${def.name} → Lv${level}`);
     } else {
       const def = BUILDS.find((b) => b.id === pad.id)!;
       this.construct(def, true);
@@ -209,6 +316,7 @@ export class Game {
       if (z.mode === 'cash') this.collectCash(z, dt);
       else p.tryAct(z);
     }
+    this.updateRush(dt);
     for (const st of this.stations.values()) st.update(dt, this);
     for (const w of this.workers) w.update(dt);
     this.updatePads(dt);
@@ -217,6 +325,17 @@ export class Game {
     this.updateArrow(dt);
     this.updateCamera(dt);
     this.hud.update(dt, this.money);
+
+    if (this.boostT > 0) this.boostT = Math.max(0, this.boostT - dt);
+    this.hud.setBoost(this.boostT, this.adBusy);
+    // base income per second, smoothed over ~1 minute
+    this.rateT += dt;
+    if (this.rateT >= 10) {
+      const sample = this.rateAcc / this.rateT;
+      this.rate = this.rate === 0 ? sample : this.rate * 0.85 + sample * 0.15;
+      this.rateAcc = 0;
+      this.rateT = 0;
+    }
 
     this.saveT += dt;
     if (this.saveT > 4) { this.saveT = 0; this.save(); }
@@ -294,9 +413,15 @@ export class Game {
 
   /** Where the bouncing arrow should point: an affordable pad, or (early game) the next step of the loop. */
   private arrowTarget(): { x: number; z: number } | null {
-    let cheapest: Pad | null = null;
-    for (const pad of this.pads) if (!cheapest || pad.remaining < cheapest.remaining) cheapest = pad;
-    if (cheapest && this.money >= cheapest.remaining) return cheapest;
+    // new buildings first, upgrades only when no new building is affordable
+    for (const upgrades of [false, true]) {
+      let cheapest: Pad | null = null;
+      for (const pad of this.pads) {
+        if (pad.id.startsWith(UP_PREFIX) !== upgrades) continue;
+        if (!cheapest || pad.remaining < cheapest.remaining) cheapest = pad;
+      }
+      if (cheapest && this.money >= cheapest.remaining) return cheapest;
+    }
     if (this.built.size > 4) return null;
     for (const st of this.stations.values()) {
       if (st instanceof CounterStation && st.cashZone.pile.items.length > 0) return st.cashZone;
@@ -346,11 +471,61 @@ export class Game {
     const paint = () => { sound.textContent = isMuted() ? '🔇' : '🔊'; };
     paint();
     sound.addEventListener('click', () => { unlockAudio(); setMuted(!isMuted()); paint(); });
+    const music = document.getElementById('btn-music')!;
+    const paintMusic = () => { music.classList.toggle('off', !isMusicOn()); };
+    paintMusic();
+    music.addEventListener('click', () => { unlockAudio(); setMusicOn(!isMusicOn()); paintMusic(); });
     document.getElementById('btn-reset')!.addEventListener('click', () => {
       if (!confirm('Reset all progress?')) return;
       this.resetting = true;
       localStorage.removeItem(SAVE_KEY);
       location.reload();
+    });
+    this.hud.onBoost = () => void this.watchAdBoost();
+  }
+
+  /** Rewarded ad → income x AD_BOOST.mult for AD_BOOST.seconds (stacks up to 3 times). */
+  private async watchAdBoost() {
+    if (this.adBusy) return;
+    if (this.boostT > AD_BOOST.seconds * 2) { this.hud.toast('Boost is already full!'); return; }
+    const ok = await this.runAd();
+    if (!ok) return;
+    this.boostT += AD_BOOST.seconds;
+    sfx.evolve();
+    this.hud.toast(`🚀 Income x${AD_BOOST.mult} for ${Math.round(AD_BOOST.seconds / 60)} min!`, 2600);
+    this.save();
+  }
+
+  /** Shows a rewarded ad with the game muted. Resolves true if the reward was earned. */
+  private async runAd(): Promise<boolean> {
+    this.adBusy = true;
+    const wasMuted = isMuted();
+    setMuted(true);
+    try {
+      const ok = await showRewarded();
+      if (!ok) this.hud.toast('No ad available right now, try again later');
+      return ok;
+    } finally {
+      setMuted(wasMuted);
+      this.adBusy = false;
+      this.hiddenAt = 0; // the ad covering the screen is not "time away"
+    }
+  }
+
+  /** Money earned while the app was closed: part of the recent income rate, capped. */
+  private offerOffline(ms: number) {
+    const sec = Math.min(ms / 1000, OFFLINE.maxHours * 3600);
+    if (sec < OFFLINE.minSeconds || this.rate <= 0) return;
+    const amount = Math.floor(this.rate * sec * OFFLINE.fraction);
+    if (amount < 1) return;
+    this.hud.showOffline(amount, sec, AD_BOOST.mult, async (double) => {
+      let total = amount;
+      if (double && (await this.runAd())) total *= AD_BOOST.mult;
+      this.money += total;
+      floatText(`+$${total}`, this.player.pos.clone().setY(3), '#7CFC00', 0.9);
+      sfx.cash();
+      this.hud.bump();
+      this.save();
     });
   }
 
@@ -358,21 +533,28 @@ export class Game {
     if (this.resetting) return;
     const pads: Record<string, number> = {};
     for (const p of this.pads) if (p.paid > 0) pads[p.key] = p.paid;
-    const data: SaveData = { v: 1, money: Math.floor(this.money), tier: this.tier, built: [...this.built], pads };
+    const data: SaveData = {
+      v: 1, money: Math.floor(this.money), tier: this.tier, built: [...this.built], pads,
+      levels: this.levels, t: Date.now(), rate: this.rate, boost: Math.round(this.boostT),
+    };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* storage full / private mode */ }
   }
 
-  private load(): Set<string> {
+  private load(): { data: SaveData | null } {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return new Set();
+      if (!raw) return { data: null };
       const d = JSON.parse(raw) as SaveData;
+      d.built ??= [];
       this.money = Math.max(0, d.money | 0);
       this.tier = clamp(d.tier | 0, 0, HERO_TIERS.length - 1);
       this.padProgress = d.pads ?? {};
-      return new Set(d.built ?? []);
+      this.levels = d.levels ?? {};
+      this.rate = Math.max(0, Number(d.rate) || 0);
+      this.boostT = clamp(Number(d.boost) || 0, 0, AD_BOOST.seconds * 3);
+      return { data: d };
     } catch {
-      return new Set();
+      return { data: null };
     }
   }
 }
