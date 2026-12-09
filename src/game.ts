@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  AD_BOOST, BOUNDS_BASE, BUILDS, CUSTOMER_SPAWN_Z_LAND, HERO_TIERS, ITEM_ICON, LAND_MAX_Z, MAX_LEVEL, OFFLINE,
-  RUSH, VIP, isMachine, type ItemType, lane, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
+  AD_BOOST, BOUNDS_BASE, BUILDS, CUSTOMERS, FENCE_MARGIN, HERO_TIERS, ITEM_ICON, LANDS, MAX_LEVEL, OFFLINE,
+  RUSH, VIP, isMachine, type ItemType, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
 } from './config';
 import { initAds, showRewarded } from './ads';
 import { world, updateFx, burst, floatText, flyObject, popIn } from './fx';
@@ -201,16 +201,19 @@ export class Game {
       st.setLevel?.(this.levelOf(def.id));
       if (animate) popIn(st.group, 0.5);
     }
-    if (def.kind === 'land') this.openLand();
     this.built.add(def.id);
+    if (def.kind === 'land') this.openLands();
   }
 
   private levelOf(id: string) { return clamp(this.levels[id] ?? 1, 1, MAX_LEVEL); }
 
-  private openLand() {
-    this.env.setLand(true);
-    BOUNDS.maxZ = LAND_MAX_Z;
-    lane.spawnZ = CUSTOMER_SPAWN_Z_LAND;
+  /** Lands open in order; recompute how far the map goes and how many customers it holds. */
+  private openLands() {
+    let open = 0;
+    while (open < LANDS.length && this.built.has(LANDS[open].id)) open++;
+    this.env.setLands(open);
+    BOUNDS.maxZ = open === 0 ? BOUNDS_BASE.maxZ : LANDS[open - 1].z1 - FENCE_MARGIN;
+    CounterStation.maxLive = CUSTOMERS.maxLive + open * CUSTOMERS.perLand;
   }
 
   private spawnWorker(def: WorkerDef, animate: boolean) {

@@ -1,25 +1,33 @@
 // All game data lives here: what can be built, in which order, what it costs, and the hero evolution tiers.
 // Positions are world units: x = left/right, z = up(-)/down(+) on screen. The play area is x -8.4..8.4, z -12.6..12.5.
 
-export type ItemType = 'fish' | 'steak' | 'sushi' | 'shrimp' | 'tempura' | 'cash';
+export type ItemType =
+  | 'fish' | 'steak' | 'sushi' | 'shrimp' | 'tempura'
+  | 'milk' | 'icecream' | 'wheat' | 'pizza' | 'cash';
 export interface Vec2 { x: number; z: number }
 
-export const ITEM_PRICE: Partial<Record<ItemType, number>> = { steak: 5, sushi: 15, tempura: 30 };
-export const ITEM_ICON: Record<ItemType, string> = { fish: '🐟', steak: '🥩', sushi: '🍣', shrimp: '🦐', tempura: '🍤', cash: '💵' };
+export const ITEM_PRICE: Partial<Record<ItemType, number>> = { steak: 5, sushi: 15, tempura: 30, icecream: 60, pizza: 120 };
+export const ITEM_ICON: Record<ItemType, string> = {
+  fish: '🐟', steak: '🥩', sushi: '🍣', shrimp: '🦐', tempura: '🍤',
+  milk: '🥛', icecream: '🍦', wheat: '🌾', pizza: '🍕', cash: '💵',
+};
 /** Height of one item when stacked. */
-export const ITEM_HEIGHT: Record<ItemType, number> = { fish: 0.22, steak: 0.12, sushi: 0.18, shrimp: 0.15, tempura: 0.14, cash: 0.075 };
+export const ITEM_HEIGHT: Record<ItemType, number> = {
+  fish: 0.22, steak: 0.12, sushi: 0.18, shrimp: 0.15, tempura: 0.14,
+  milk: 0.27, icecream: 0.2, wheat: 0.13, pizza: 0.08, cash: 0.075,
+};
 
 interface Base { id: string; name: string; icon: string; cost: number; requires: string[]; padPos?: Vec2 }
 /** Machines can be upgraded (level 1..MAX_LEVEL) on a small pad at `upPos`. */
 interface Upgradable { upPos: Vec2 }
 export interface SourceDef extends Base, Upgradable {
   kind: 'source'; pos: Vec2; output: ItemType; interval: number; capacity: number; barrel?: boolean;
-  /** 'pond' sources sit on land; their pickup zone is at `outPos`. */
-  style?: 'dock' | 'pond'; outPos?: Vec2;
+  /** Land sources (pond / barn / field) sit on land; their pickup zone is at `outPos`. */
+  style?: 'dock' | 'pond' | 'barn' | 'field'; outPos?: Vec2;
 }
 export interface ProcessorDef extends Base, Upgradable {
   kind: 'processor'; pos: Vec2; inPos: Vec2; outPos: Vec2; input: ItemType; output: ItemType;
-  interval: number; capacity: number; style: 'cutter' | 'sushi' | 'fryer';
+  interval: number; capacity: number; style: 'cutter' | 'sushi' | 'fryer' | 'icecream' | 'oven';
 }
 export interface CounterDef extends Base, Upgradable {
   kind: 'counter'; pos: Vec2; dropPos: Vec2; cashPos: Vec2; queuePos: Vec2; item: ItemType; accent: number;
@@ -27,35 +35,50 @@ export interface CounterDef extends Base, Upgradable {
 /** A helper NPC that carries items from one station's output to another station's input. */
 export interface WorkerDef extends Base { kind: 'worker'; from: string; to: string; color: number }
 export interface AltarDef extends Base { kind: 'altar'; pos: Vec2; evolvePos: Vec2 }
-/** Opens the land south of the fence (z 13..26). */
+/** Opens the next strip of land south of the fence (see LANDS). */
 export interface LandDef extends Base { kind: 'land'; padPos: Vec2 }
 export type BuildDef = SourceDef | ProcessorDef | CounterDef | WorkerDef | AltarDef | LandDef;
 export type MachineDef = SourceDef | ProcessorDef | CounterDef;
 export const isMachine = (d: BuildDef): d is MachineDef => d.kind === 'source' || d.kind === 'processor' || d.kind === 'counter';
 
 // ------------------------------------------------------------------ machine levels
-export const MAX_LEVEL = 5;
+export const MAX_LEVEL = 10;
 /** Work speed multiplier per level (index = level - 1). */
-export const LEVEL_SPEED = [1, 1.5, 2, 2.6, 3.3];
+export const LEVEL_SPEED = [1, 1.5, 2, 2.6, 3.3, 3.8, 4.3, 4.8, 5.3, 6];
 /** Counter: price multiplier per level. */
-export const LEVEL_PRICE = [1, 1.2, 1.4, 1.6, 1.9];
-const LEVEL_COST = [1.2, 3, 6, 11];
+export const LEVEL_PRICE = [1, 1.2, 1.4, 1.6, 1.9, 2.2, 2.5, 2.9, 3.3, 3.8];
+/** Levels 6..10 are the late-game money sink: each one costs a lot more. */
+const LEVEL_COST = [1.2, 3, 6, 11, 22, 40, 70, 120, 200];
+/** Piles stop growing after this many upgrades (keeps stacks readable). */
+export const pileBonusLevels = (level: number) => Math.min(level - 1, 5);
 /** Cost to go from `level` to `level + 1`. */
 export function upgradeCost(def: MachineDef, level: number) {
   const base = Math.max(90, def.cost * 0.7);
   return Math.round((base * LEVEL_COST[level - 1]) / 10) * 10;
 }
 
-/** Map edges the hero can walk to (maxZ grows when the south land is bought). */
+/** Map edges the hero can walk to (maxZ grows as land is bought). */
 export const BOUNDS_BASE = { minX: -8.4, maxX: 8.4, minZ: -12.6, maxZ: 12.5 };
-export const LAND_MAX_Z = 25.4;
+/** The fenced base area ends at this z. */
+export const BASE_FENCE_Z = 13.3;
+/** Extra land strips, opened in order by the 'land' builds. Each one is 13 units long, south of the previous one. */
+export interface LandInfo { id: string; name: string; z0: number; z1: number; tint: number }
+export const LANDS: LandInfo[] = [
+  { id: 'land2', name: 'Shrimp Land', z0: 13.3, z1: 26.3, tint: 0xffffff },
+  { id: 'land3', name: 'Farm', z0: 26.3, z1: 39.3, tint: 0xe8f5c8 },
+  { id: 'land4', name: 'Bakery', z0: 39.3, z1: 52.3, tint: 0xffe3c2 },
+];
+/** How far inside the last fence the hero can walk. */
+export const FENCE_MARGIN = 0.9;
 
-/** Customers walk in along this lane (between the queues and the right fence). */
+/** Customers walk along this lane (between the queues and the right fence). */
 export const CUSTOMER_LANE_X = 7.4;
-export const CUSTOMER_SPAWN_Z = 18;
-/** Spawn point once the south land is open (customers walk in through it). */
-export const CUSTOMER_SPAWN_Z_LAND = 30;
-export const lane = { spawnZ: CUSTOMER_SPAWN_Z };
+/** They come in through a gate in the right fence beside their stall, from out here. */
+export const CUSTOMER_SPAWN_X = 14;
+/** Gate z for a stall: just in front of the head of its queue. */
+export const gateZ = (c: { queuePos: Vec2 }) => c.queuePos.z - 1.4;
+/** Customers on the whole map: base amount + more for every opened land. */
+export const CUSTOMERS = { maxLive: 14, perLand: 8 };
 
 // ------------------------------------------------------------------ boosts / ads
 /** Rewarded ad: income multiplier and how long it lasts. */
@@ -115,7 +138,7 @@ export const BUILDS: BuildDef[] = [
     padPos: { x: -1.4, z: -6.4 }, from: 'dock2', to: 'cutter2', color: 0xd35400 },
 
   // ---- south land: shrimp pond → fryer → tempura stall
-  { kind: 'land', id: 'land2', name: 'New Land', icon: '🗺️', cost: 1500, requires: ['worker_sell2'],
+  { kind: 'land', id: 'land2', name: 'Shrimp Land', icon: '🗺️', cost: 1500, requires: ['worker_sell2'],
     padPos: { x: 1.5, z: 12.0 } },
   { kind: 'source', id: 'pond', name: 'Shrimp Pond', icon: '🦐', cost: 400, requires: ['land2'], style: 'pond',
     pos: { x: -5.4, z: 22.6 }, outPos: { x: -2.2, z: 22.6 }, output: 'shrimp', interval: 1.1, capacity: 24,
@@ -130,13 +153,50 @@ export const BUILDS: BuildDef[] = [
     padPos: { x: 0.6, z: 22.9 }, from: 'pond', to: 'fryer', color: 0xe84393 },
   { kind: 'worker', id: 'worker_tempura', name: 'Tempura Seller', icon: '👷', cost: 1600, requires: ['worker_shrimp'],
     padPos: { x: 0.6, z: 20.0 }, from: 'fryer', to: 'counter3', color: 0xf1c40f },
+
+  // ---- map 3, farm: cow barn → ice cream machine → ice cream stall (prices below are final)
+  { kind: 'land', id: 'land3', name: 'Farm', icon: '🗺️', cost: 12000, requires: ['worker_tempura'],
+    padPos: { x: 3.5, z: 25.0 } },
+  { kind: 'source', id: 'barn', name: 'Cow Barn', icon: '🐄', cost: 4000, requires: ['land3'], style: 'barn',
+    pos: { x: -5.4, z: 35.6 }, outPos: { x: -2.2, z: 35.6 }, output: 'milk', interval: 1.2, capacity: 24,
+    upPos: { x: -7.6, z: 32.4 } },
+  { kind: 'processor', id: 'icecream', name: 'Ice Cream Machine', icon: '🍦', cost: 6000, requires: ['barn'],
+    pos: { x: -4.6, z: 29.2 }, inPos: { x: -1.9, z: 29.2 }, outPos: { x: -4.6, z: 31.7 },
+    input: 'milk', output: 'icecream', interval: 1.3, capacity: 30, style: 'icecream', upPos: { x: -7.4, z: 29.2 } },
+  { kind: 'counter', id: 'counter4', name: 'Ice Cream Stall', icon: '🍦', cost: 8000, requires: ['icecream'], accent: 0xff8fc8,
+    pos: { x: 3.8, z: 30.6 }, dropPos: { x: 1.5, z: 30.6 }, cashPos: { x: 3.8, z: 28.0 }, queuePos: { x: 5.7, z: 30.6 },
+    item: 'icecream', upPos: { x: 3.8, z: 33.1 } },
+  { kind: 'worker', id: 'worker_milk', name: 'Milk Carrier', icon: '👷', cost: 10000, requires: ['counter4'],
+    padPos: { x: 0.6, z: 35.9 }, from: 'barn', to: 'icecream', color: 0x74c0fc },
+  { kind: 'worker', id: 'worker_icecream', name: 'Ice Cream Seller', icon: '👷', cost: 14000, requires: ['worker_milk'],
+    padPos: { x: 0.6, z: 33.0 }, from: 'icecream', to: 'counter4', color: 0xf783ac },
+
+  // ---- map 4, bakery: wheat field → pizza oven → pizza stall
+  { kind: 'land', id: 'land4', name: 'Bakery', icon: '🗺️', cost: 40000, requires: ['worker_icecream'],
+    padPos: { x: 3.5, z: 38.0 } },
+  { kind: 'source', id: 'field', name: 'Wheat Field', icon: '🌾', cost: 12000, requires: ['land4'], style: 'field',
+    pos: { x: -5.4, z: 48.6 }, outPos: { x: -2.2, z: 48.6 }, output: 'wheat', interval: 1.3, capacity: 24,
+    upPos: { x: -7.6, z: 45.4 } },
+  { kind: 'processor', id: 'oven', name: 'Pizza Oven', icon: '🍕', cost: 18000, requires: ['field'],
+    pos: { x: -4.6, z: 42.2 }, inPos: { x: -1.9, z: 42.2 }, outPos: { x: -4.6, z: 44.7 },
+    input: 'wheat', output: 'pizza', interval: 1.5, capacity: 30, style: 'oven', upPos: { x: -7.4, z: 42.2 } },
+  { kind: 'counter', id: 'counter5', name: 'Pizza Stall', icon: '🍕', cost: 24000, requires: ['oven'], accent: 0x2f9e44,
+    pos: { x: 3.8, z: 43.6 }, dropPos: { x: 1.5, z: 43.6 }, cashPos: { x: 3.8, z: 41.0 }, queuePos: { x: 5.7, z: 43.6 },
+    item: 'pizza', upPos: { x: 3.8, z: 46.1 } },
+  { kind: 'worker', id: 'worker_wheat', name: 'Wheat Carrier', icon: '👷', cost: 30000, requires: ['counter5'],
+    padPos: { x: 0.6, z: 48.9 }, from: 'field', to: 'oven', color: 0xfab005 },
+  { kind: 'worker', id: 'worker_pizza', name: 'Pizza Seller', icon: '👷', cost: 40000, requires: ['worker_wheat'],
+    padPos: { x: 0.6, z: 46.0 }, from: 'oven', to: 'counter5', color: 0xe03131 },
 ];
 
-// Steeper price curve: each later build costs a bit more than its listed price
-// (first items stay cheap, the last ones end up ~2.5x).
-BUILDS.forEach((b, i) => {
-  if (b.cost > 0) b.cost = Math.round((b.cost * (1 + i * 0.07)) / 10) * 10;
-});
+// Steeper price curve for the base map + map 2: each later build costs a bit more than its listed price
+// (first items stay cheap, the last ones end up ~2.5x). Map 3 / 4 prices are already final.
+{
+  const end = BUILDS.findIndex((b) => b.id === 'land3');
+  BUILDS.forEach((b, i) => {
+    if (i < end && b.cost > 0) b.cost = Math.round((b.cost * (1 + i * 0.07)) / 10) * 10;
+  });
+}
 
 export interface HeroTier {
   name: string; cost: number; speed: number; capacity: number; income: number; scale: number;
@@ -157,4 +217,8 @@ export const HERO_TIERS: HeroTier[] = [
     shirt: 0xf1c40f, pants: 0x7d6608, hair: 0xffffff, accent: 0x8e44ad, extras: ['crown', 'cape', 'wings', 'aura', 'sword'] },
   { name: 'Mythic', cost: 13000, speed: 8.6, capacity: 36, income: 2.2, scale: 1.4,
     shirt: 0x1abc9c, pants: 0x0e6655, hair: 0xf1c40f, accent: 0xe74c3c, extras: ['crown', 'cape', 'wings', 'aura', 'sword'] },
+  { name: 'Titan', cost: 60000, speed: 9.4, capacity: 48, income: 2.7, scale: 1.48,
+    shirt: 0x364fc7, pants: 0x1c2a6b, hair: 0xffffff, accent: 0xfab005, extras: ['crown', 'cape', 'wings', 'aura', 'sword'] },
+  { name: 'Godlike', cost: 150000, speed: 10.2, capacity: 60, income: 3.3, scale: 1.56,
+    shirt: 0xf8f9fa, pants: 0xfab005, hair: 0xfab005, accent: 0xe03131, extras: ['crown', 'cape', 'wings', 'aura', 'sword'] },
 ];

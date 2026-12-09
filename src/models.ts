@@ -112,6 +112,46 @@ export function makeItemMesh(type: ItemType): THREE.Group {
       g.add(tail);
       break;
     }
+    case 'milk': {
+      // glass bottle with a blue cap and label
+      g.add(part(G.cyl, 0xfdfdfd, 0.09, 0.17, 0.09, 0, 0.085, 0, { rough: 0.3 }));
+      g.add(part(G.cyl, 0xfdfdfd, 0.05, 0.06, 0.05, 0, 0.2, 0, { rough: 0.3 }));
+      g.add(part(G.cyl, 0x1c7ed6, 0.055, 0.03, 0.055, 0, 0.245, 0));
+      g.add(part(G.cyl, 0x74c0fc, 0.092, 0.06, 0.092, 0, 0.09, 0));
+      break;
+    }
+    case 'icecream': {
+      // cup with two scoops and a cherry
+      g.add(part(G.cyl, 0xff8fc8, 0.11, 0.1, 0.11, 0, 0.05, 0));
+      g.add(part(G.sphere, 0xfff3bf, 0.1, 0.08, 0.1, -0.03, 0.12, 0, { rough: 0.9 }));
+      g.add(part(G.sphere, 0xf783ac, 0.09, 0.075, 0.09, 0.04, 0.15, 0.02, { rough: 0.9 }));
+      g.add(part(G.sphere, 0xe03131, 0.025, 0.025, 0.025, 0.04, 0.22, 0.02, { rough: 0.3 }));
+      break;
+    }
+    case 'wheat': {
+      // a tied bundle lying on its side
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const stalk = part(G.cyl8, 0xe9c46a, 0.018, 0.5, 0.018, -0.02, 0.065 + Math.sin(a) * 0.035, Math.cos(a) * 0.035);
+        stalk.rotation.z = Math.PI / 2;
+        g.add(stalk);
+        g.add(part(G.sphere, 0xd4a017, 0.07, 0.025, 0.025, 0.27, 0.065 + Math.sin(a) * 0.045, Math.cos(a) * 0.045, { flat: true }));
+      }
+      const tie = part(G.cyl8, 0x8b5a2b, 0.06, 0.04, 0.06, 0, 0.065, 0);
+      tie.rotation.z = Math.PI / 2;
+      g.add(tie);
+      break;
+    }
+    case 'pizza': {
+      // pizza box with a little pizza on the lid
+      g.add(part(G.box, 0xd9a066, 0.44, 0.07, 0.44, 0, 0.035, 0));
+      g.add(part(G.cyl, 0xf4a259, 0.15, 0.01, 0.15, 0, 0.075, 0));
+      g.add(part(G.cyl, 0xe03131, 0.12, 0.012, 0.12, 0, 0.077, 0));
+      for (const [x, z] of [[0.05, 0.03], [-0.05, 0.05], [0, -0.06]]) {
+        g.add(part(G.cyl, 0xfff3bf, 0.025, 0.014, 0.025, x, 0.079, z));
+      }
+      break;
+    }
     case 'cash': {
       g.add(part(G.box, 0x2ecc71, 0.38, 0.07, 0.2, 0, 0.035, 0));
       g.add(part(G.box, 0x1e8449, 0.12, 0.072, 0.12, 0, 0.035, 0));
@@ -380,6 +420,117 @@ export function buildPond() {
   spout.position.set(0, 0.2, 0);
   g.add(spout);
   return { group: g, spout, water };
+}
+
+/** Ice cream machine: a pink soft-serve machine; `tool` is the lever. */
+export function buildIceCreamMachine() {
+  const g = table(0xfdf2f8, 0xc2255c);
+  g.add(part(G.box, 0xff8fc8, 0.9, 0.8, 0.7, 0.6, 1.35, -0.1, { rough: 0.4 }));
+  g.add(part(G.box, 0xffffff, 0.7, 0.25, 0.05, 0.6, 1.45, 0.26));
+  for (const [x, c] of [[0.42, 0xfff3bf], [0.78, 0xf783ac]] as const) {
+    g.add(part(G.cone, c, 0.1, 0.18, 0.1, x, 1.82, -0.1));
+    g.add(part(G.cyl, 0xadb5bd, 0.05, 0.12, 0.05, x, 1.02, 0.2, { metal: 0.6 }));
+  }
+  g.add(part(G.box, 0xfdfdfd, 0.9, 0.04, 0.6, -0.55, 0.97, 0));
+  // striped awning
+  for (const x of [-1.1, 1.1]) g.add(part(G.box, 0xc2255c, 0.1, 2.2, 0.1, x, 1.1, -0.6));
+  for (let k = 0; k < 6; k++) {
+    const s = part(G.box, k % 2 ? 0xffffff : 0xf06595, 0.47, 0.1, 0.95, -1.18 + k * 0.47, 2.25, -0.35);
+    s.rotation.x = -0.25;
+    g.add(s);
+  }
+  const tool = new THREE.Group();
+  tool.position.set(0.6, 1.62, 0.28);
+  tool.add(part(G.box, 0x495057, 0.06, 0.25, 0.06, 0, 0.1, 0));
+  tool.add(part(G.sphere, 0xe03131, 0.06, 0.06, 0.06, 0, 0.24, 0));
+  g.add(tool);
+  const work = new THREE.Object3D();
+  work.position.set(-0.55, 1.0, 0);
+  g.add(work);
+  return { group: g, tool, work };
+}
+
+/** Brick pizza oven with a glowing mouth; `tool` is the wooden peel. */
+export function buildOven() {
+  const g = table(0x8d6e63, 0x5d4037);
+  g.add(part(G.hemi, 0xb5523b, 0.75, 0.9, 0.7, 0.55, 0.95, -0.1, { flat: true }));
+  g.add(part(G.cyl8, 0x6d4c41, 0.08, 0.6, 0.08, 0.75, 1.9, -0.3));
+  g.add(part(G.box, 0x2b1a12, 0.42, 0.32, 0.05, 0.55, 1.12, 0.6));
+  g.add(part(G.box, 0xff922b, 0.32, 0.2, 0.02, 0.55, 1.1, 0.63, { emissive: 0xff6b00, ei: 0.8 }));
+  g.add(part(G.box, 0xf1e3d3, 0.9, 0.04, 0.6, -0.55, 0.97, 0));
+  for (const x of [-1.1, 1.1]) g.add(part(G.box, 0x4e342e, 0.1, 2.2, 0.1, x, 1.1, -0.6));
+  const roof = part(G.box, 0x2f9e44, 2.8, 0.12, 0.9, 0, 2.25, -0.4);
+  roof.rotation.x = -0.25;
+  g.add(roof);
+  const tool = new THREE.Group();
+  tool.position.set(-0.1, 1.05, 0.35);
+  tool.add(part(G.box, 0x8b5a2b, 0.5, 0.03, 0.05, 0.25, 0, 0));
+  tool.add(part(G.cyl, 0xc8874a, 0.16, 0.02, 0.16, -0.05, 0, 0));
+  g.add(tool);
+  const work = new THREE.Object3D();
+  work.position.set(-0.55, 1.0, 0);
+  g.add(work);
+  return { group: g, tool, work };
+}
+
+/** Red barn with a fenced yard and two cows; `water` is the trough (bobs a little). */
+export function buildBarn() {
+  const g = new THREE.Group();
+  g.add(part(G.box, 0xc92a2a, 2.2, 1.5, 1.6, 0, 0.75, -0.6));
+  const r1 = part(G.box, 0x495057, 1.3, 0.1, 1.75, -0.55, 1.75, -0.6);
+  r1.rotation.z = 0.6;
+  const r2 = part(G.box, 0x495057, 1.3, 0.1, 1.75, 0.55, 1.75, -0.6);
+  r2.rotation.z = -0.6;
+  g.add(r1, r2);
+  g.add(part(G.box, 0xffffff, 0.8, 1.0, 0.05, 0, 0.5, 0.22));
+  g.add(part(G.box, 0x8b2020, 0.7, 0.9, 0.04, 0, 0.47, 0.24));
+  // cows in front
+  const cow = (x: number, z: number, ry: number) => {
+    const c = new THREE.Group();
+    c.add(part(G.box, 0xffffff, 0.7, 0.4, 0.38, 0, 0.5, 0));
+    c.add(part(G.box, 0x212529, 0.25, 0.3, 0.39, -0.1, 0.52, 0));
+    c.add(part(G.box, 0xffffff, 0.28, 0.26, 0.26, 0.45, 0.62, 0));
+    c.add(part(G.box, 0xfcc2d7, 0.1, 0.14, 0.2, 0.6, 0.56, 0));
+    for (const [lx, lz] of [[-0.25, -0.12], [-0.25, 0.12], [0.25, -0.12], [0.25, 0.12]]) {
+      c.add(part(G.box, 0xf1f3f5, 0.09, 0.32, 0.09, lx, 0.16, lz));
+    }
+    c.position.set(x, 0, z);
+    c.rotation.y = ry;
+    g.add(c);
+  };
+  cow(-0.8, 0.9, 0.3);
+  cow(0.7, 1.15, -2.6);
+  const water = part(G.box, 0x4dabf7, 0.8, 0.06, 0.3, 0, 0.3, 1.55, { rough: 0.2 });
+  g.add(part(G.box, 0x8b5a2b, 0.9, 0.25, 0.4, 0, 0.13, 1.55));
+  g.add(water);
+  return { group: g, water };
+}
+
+/** Wheat field: rows of golden stalks; `water` is the scarecrow (sways). */
+export function buildField() {
+  const g = new THREE.Group();
+  g.add(part(G.box, 0x8d6e43, 3.4, 0.06, 3.0, 0, 0.03, 0));
+  const stalks = new THREE.InstancedMesh(G.cyl8, mat(0xe9c46a), 120);
+  const heads = new THREE.InstancedMesh(G.sphere, mat(0xd4a017, { flat: true }), 120);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  let i = 0;
+  for (let r = 0; r < 10; r++) for (let c = 0; c < 12; c++, i++) {
+    const x = -1.5 + c * 0.27 + (r % 2) * 0.1, z = -1.3 + r * 0.28, h = 0.55 + ((r * 7 + c * 3) % 5) * 0.05;
+    stalks.setMatrixAt(i, m.compose(new THREE.Vector3(x, h / 2, z), q, new THREE.Vector3(0.025, h, 0.025)));
+    heads.setMatrixAt(i, m.compose(new THREE.Vector3(x, h + 0.06, z), q, new THREE.Vector3(0.05, 0.11, 0.05)));
+  }
+  stalks.castShadow = heads.castShadow = true;
+  g.add(stalks, heads);
+  const crow = new THREE.Group();
+  crow.position.set(1.0, 0, -0.2);
+  crow.add(part(G.cyl8, 0x8b5a2b, 0.04, 1.4, 0.04, 0, 0.7, 0));
+  crow.add(part(G.box, 0x8b5a2b, 0.8, 0.05, 0.05, 0, 1.15, 0));
+  crow.add(part(G.box, 0x1971c2, 0.32, 0.42, 0.18, 0, 1.05, 0));
+  crow.add(part(G.sphere, 0xf4d58d, 0.14, 0.14, 0.14, 0, 1.42, 0));
+  crow.add(part(G.cone, 0xc8874a, 0.24, 0.16, 0.24, 0, 1.58, 0));
+  g.add(crow);
+  return { group: g, water: crow };
 }
 
 /** Selling counter. Items for sale sit on `shelf`. */

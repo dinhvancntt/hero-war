@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import {
-  CUSTOMER_LANE_X, ITEM_ICON, ITEM_PRICE, LEVEL_PRICE, LEVEL_SPEED, PATIENCE, RUSH, VIP, lane,
+  CUSTOMERS, CUSTOMER_LANE_X, pileBonusLevels, CUSTOMER_SPAWN_X, ITEM_ICON, ITEM_PRICE, LEVEL_PRICE, LEVEL_SPEED, PATIENCE, RUSH, VIP, gateZ,
   type AltarDef, type CounterDef, type ItemType, type ProcessorDef, type SourceDef,
 } from './config';
 import { Item, Pile, gridLayout, zoneLayout, type Layout } from './items';
-import { buildAltar, buildCutter, buildDock, buildFryer, buildPond, buildStall, buildSushiBar } from './models';
+import {
+  buildAltar, buildBarn, buildCutter, buildDock, buildField, buildFryer, buildIceCreamMachine, buildOven, buildPond,
+  buildStall, buildSushiBar,
+} from './models';
 import { disposeSprite, makeTextSprite, zoneOutline } from './textures';
 import { burst, floatText, world } from './fx';
 import { Customer } from './entities';
@@ -72,7 +75,7 @@ export class SourceStation implements Station {
   readonly outZone: Zone;
   private bob: THREE.Object3D;
   private spawnAt: THREE.Vector3;
-  private pond: boolean;
+  private style: NonNullable<SourceDef['style']>;
   private sign: Sign;
   private speed = 1;
   private t = 0;
@@ -80,16 +83,34 @@ export class SourceStation implements Station {
 
   constructor(public def: SourceDef, scene: THREE.Scene, prefill = 6) {
     this.group = stationGroup(scene, def.pos.x, def.pos.z);
-    this.pond = def.style === 'pond';
+    this.style = def.style ?? 'dock';
     const out = def.outPos ?? def.pos;
-    if (this.pond) {
-      const pond = buildPond();
-      this.group.add(pond.group);
-      this.bob = pond.water;
-      this.spawnAt = new THREE.Vector3(def.pos.x, 0.3, def.pos.z);
-      this.colliders.push({ x: def.pos.x, z: def.pos.z, hw: 1.75, hd: 1.75 });
+    if (this.style !== 'dock') {
+      // land sources: pond / barn / field, pickup zone off to the side
+      const signStyle = { bg: 'rgba(255,255,255,0.9)', color: '#1f618d', height: 0.5, size: 40 };
+      if (this.style === 'pond') {
+        const pond = buildPond();
+        this.group.add(pond.group);
+        this.bob = pond.water;
+        this.spawnAt = new THREE.Vector3(def.pos.x, 0.3, def.pos.z);
+        this.colliders.push({ x: def.pos.x, z: def.pos.z, hw: 1.75, hd: 1.75 });
+        this.sign = new Sign(this.group, new THREE.Vector3(0, 1.6, 0), signStyle);
+      } else if (this.style === 'barn') {
+        const barn = buildBarn();
+        this.group.add(barn.group);
+        this.bob = barn.water;
+        this.spawnAt = new THREE.Vector3(def.pos.x, 0.5, def.pos.z + 0.4);
+        this.colliders.push({ x: def.pos.x, z: def.pos.z + 0.3, hw: 1.3, hd: 1.6 });
+        this.sign = new Sign(this.group, new THREE.Vector3(0, 2.75, -0.6), signStyle);
+      } else {
+        const field = buildField();
+        this.group.add(field.group);
+        this.bob = field.water;
+        this.spawnAt = new THREE.Vector3(def.pos.x, 0.6, def.pos.z);
+        this.colliders.push({ x: def.pos.x, z: def.pos.z, hw: 1.7, hd: 1.5 });
+        this.sign = new Sign(this.group, new THREE.Vector3(0, 2.1, -1.4), signStyle);
+      }
       this.outZone = makeZone(this.group, out.x, out.z, 2, 2, 'pickup', def.capacity, zoneLayout(def.output));
-      this.sign = new Sign(this.group, new THREE.Vector3(0, 1.6, 0), { bg: 'rgba(255,255,255,0.9)', color: '#1f618d', height: 0.5, size: 40 });
     } else {
       const dock = buildDock(!!def.barrel);
       this.group.add(dock.group);
@@ -105,14 +126,18 @@ export class SourceStation implements Station {
 
   setLevel(level: number) {
     this.speed = LEVEL_SPEED[level - 1];
-    this.outZone.pile.max = this.def.capacity + (level - 1) * 8;
+    this.outZone.pile.max = this.def.capacity + pileBonusLevels(level) * 8;
     this.sign.set(`${ITEM_ICON[this.def.output]} ${lvLabel(level)}`);
   }
 
   update(dt: number) {
     this.time += dt;
-    if (this.pond) {
+    if (this.style === 'pond') {
       this.bob.position.y = 0.05 + Math.sin(this.time * 1.5) * 0.015;
+    } else if (this.style === 'barn') {
+      this.bob.position.y = 0.3 + Math.sin(this.time * 2) * 0.01;
+    } else if (this.style === 'field') {
+      this.bob.rotation.z = Math.sin(this.time * 1.3) * 0.08;
     } else {
       this.bob.position.y = -0.05 + Math.sin(this.time * 2) * 0.05;
       this.bob.rotation.z = Math.sin(this.time * 1.4) * 0.05;
@@ -144,7 +169,12 @@ export class ProcessorStation implements Station {
 
   constructor(public def: ProcessorDef, scene: THREE.Scene) {
     this.group = stationGroup(scene, def.pos.x, def.pos.z);
-    const model = def.style === 'cutter' ? buildCutter() : def.style === 'fryer' ? buildFryer() : buildSushiBar();
+    const model =
+      def.style === 'cutter' ? buildCutter()
+      : def.style === 'fryer' ? buildFryer()
+      : def.style === 'icecream' ? buildIceCreamMachine()
+      : def.style === 'oven' ? buildOven()
+      : buildSushiBar();
     this.group.add(model.group);
     this.tool = model.tool;
     this.workPile = new Pile(model.work, () => new THREE.Vector3(), 1);
@@ -158,8 +188,8 @@ export class ProcessorStation implements Station {
 
   setLevel(level: number) {
     this.speed = LEVEL_SPEED[level - 1];
-    this.inZone.pile.max = 24 + (level - 1) * 8;
-    this.outZone.pile.max = this.def.capacity + (level - 1) * 10;
+    this.inZone.pile.max = 24 + pileBonusLevels(level) * 8;
+    this.outZone.pile.max = this.def.capacity + pileBonusLevels(level) * 10;
     this.sign.set(`${ITEM_ICON[this.def.input]} ➜ ${ITEM_ICON[this.def.output]}  ${lvLabel(level)}`);
   }
 
@@ -224,7 +254,8 @@ export class CounterStation implements Station {
   private maxQueue(rush: boolean) { return (this.level >= 3 ? 5 : 4) + (rush ? RUSH.extraQueue : 0); }
   /** Customers walking around the whole map (all counters) — keeps crowds under control. */
   static live = 0;
-  static readonly MAX_LIVE = 14;
+  /** Raised by the game for every opened land. */
+  static maxLive = CUSTOMERS.maxLive;
   /** Seconds until this counter may get another VIP. */
   private vipT = VIP.cooldown;
 
@@ -237,7 +268,7 @@ export class CounterStation implements Station {
 
   setLevel(level: number) {
     this.level = level;
-    this.shelf.max = 30 + (level - 1) * 10;
+    this.shelf.max = 30 + pileBonusLevels(level) * 10;
     this.sign.set(`${ITEM_ICON[this.def.item]} $${Math.round(this.price)}  ${lvLabel(level)}`);
   }
 
@@ -245,8 +276,14 @@ export class CounterStation implements Station {
     return new THREE.Vector3(this.def.queuePos.x, 0, this.def.queuePos.z + i * 1.1);
   }
 
+  /** Customers come and go through a gate in the right fence right beside this stall. */
+  private get gate() { return gateZ(this.def); }
   private exitPath(c: Customer) {
-    return [new THREE.Vector3(CUSTOMER_LANE_X, 0, c.pos.z), new THREE.Vector3(CUSTOMER_LANE_X, 0, lane.spawnZ)];
+    return [
+      new THREE.Vector3(CUSTOMER_LANE_X, 0, c.pos.z),
+      new THREE.Vector3(CUSTOMER_LANE_X, 0, this.gate),
+      new THREE.Vector3(CUSTOMER_SPAWN_X, 0, this.gate),
+    ];
   }
 
   private spawnCustomer(game: Game) {
@@ -267,8 +304,12 @@ export class CounterStation implements Station {
     CounterStation.live++;
     const c = new Customer(world.scene, this.def.item, want, patience, vip);
     const s = this.slot(this.queue.length);
-    c.pos.set(CUSTOMER_LANE_X, 0, lane.spawnZ);
-    c.setPath([new THREE.Vector3(CUSTOMER_LANE_X, 0, s.z), s]);
+    c.pos.set(CUSTOMER_SPAWN_X + Math.random() * 1.5, 0, this.gate);
+    c.setPath([
+      new THREE.Vector3(CUSTOMER_LANE_X, 0, this.gate),
+      new THREE.Vector3(CUSTOMER_LANE_X, 0, s.z),
+      s,
+    ]);
     this.queue.push(c);
     if (vip) game.noteVip(this.def.item, want);
   }
@@ -283,10 +324,10 @@ export class CounterStation implements Station {
     if (
       this.spawnT <= 0 &&
       this.queue.length < this.maxQueue(rush) &&
-      CounterStation.live < CounterStation.MAX_LIVE + (rush ? RUSH.extraLive : 0) &&
+      CounterStation.live < CounterStation.maxLive + (rush ? RUSH.extraLive : 0) &&
       (rush || this.shortfall < 4)
     ) {
-      this.spawnT = (2.6 + Math.random() * 2.4) / Math.sqrt(this.speed) / (rush ? RUSH.spawnMult : 1);
+      this.spawnT = (2.0 + Math.random() * 2.0) / Math.sqrt(this.speed) / (rush ? RUSH.spawnMult : 1);
       this.spawnCustomer(game);
     }
     for (const c of this.queue) c.update(dt);
