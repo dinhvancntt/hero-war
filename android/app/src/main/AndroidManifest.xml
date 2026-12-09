@@ -24,7 +24,7 @@
 
         </activity>
 
-        <!-- AdMob App ID: Google's public TEST id. Replace @string/admob_app_id with your real id before publishing. -->
+        <!-- AdMob App ID (real, from the owner's AdMob account). Defined in res/values/strings.xml. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="@string/admob_app_id" />
