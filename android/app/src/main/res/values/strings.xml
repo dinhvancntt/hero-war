@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Snack Hero</string>
     <string name="title_activity_main">Snack Hero</string>
-    <string name="package_name">com.heroward.game</string>
-    <string name="custom_url_scheme">com.heroward.game</string>
+    <string name="package_name">com.snackhero.game</string>
+    <string name="custom_url_scheme">com.snackhero.game</string>
     <string name="admob_app_id">ca-app-pub-6562542470722410~3062385712</string>
 </resources>

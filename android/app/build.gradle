@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.heroward.game"
+    namespace = "com.snackhero.game"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.heroward.game"
+        applicationId "com.snackhero.game"
         minSdkVersion rootProject.ext.minSdkVersion
         // CI passes these for Play Store builds; every upload needs a higher versionCode.
         versionCode((System.getenv("VERSION_CODE") ?: "1") as int)

@@ -1,5 +1,5 @@
 {
-  "appId": "com.heroward.game",
+  "appId": "com.snackhero.game",
   "appName": "Snack Hero",
   "webDir": "dist",
   "android": { "backgroundColor": "#7dc95e" },

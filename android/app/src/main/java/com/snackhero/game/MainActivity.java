@@ -1,4 +1,4 @@
-package com.heroward.game;
+package com.snackhero.game;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
