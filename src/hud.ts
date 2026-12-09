@@ -32,10 +32,29 @@ export class Hud {
     this.bumpTimer = window.setTimeout(() => this.moneyPill.classList.remove('bump'), 90);
   }
 
-  setHero(tier: number, t: HeroTier) {
+  setHero(tier: number, t: HeroTier, rebirths = 0, rebirthMult = 1) {
     this.heroName.textContent = t.name;
     this.heroStars.textContent = '★'.repeat(tier + 1) + '☆'.repeat(HERO_TIERS.length - tier - 1);
-    this.heroStats.textContent = `🎒 ${t.capacity}   👟 ${t.speed.toFixed(1)}   💰 x${t.income}`;
+    const income = +(t.income * rebirthMult).toFixed(2);
+    this.heroStats.textContent = `🎒 ${t.capacity}   👟 ${t.speed.toFixed(1)}   💰 x${income}` +
+      (rebirths > 0 ? `   ♻️${rebirths}` : '');
+  }
+
+  /** Rebirth confirm dialog. */
+  showRebirth(next: number, fromMult: number, toMult: number, answer: (yes: boolean) => void) {
+    const box = document.getElementById('rebirth')!;
+    document.getElementById('rebirth-gain')!.textContent = `💰 x${fromMult} → x${toMult}`;
+    const yes = document.getElementById('rebirth-yes')!;
+    const no = document.getElementById('rebirth-no')!;
+    yes.textContent = `♻️ Rebirth #${next}`;
+    const done = (v: boolean) => {
+      box.classList.remove('show');
+      yes.onclick = no.onclick = null;
+      answer(v);
+    };
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+    box.classList.add('show');
   }
 
   toast(msg: string, ms = 2200) {

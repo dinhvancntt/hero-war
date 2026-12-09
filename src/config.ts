@@ -80,6 +80,17 @@ export const gateZ = (c: { queuePos: Vec2 }) => c.queuePos.z - 1.4;
 /** Customers on the whole map: base amount + more for every opened land. */
 export const CUSTOMERS = { maxLive: 14, perLand: 8 };
 
+// ------------------------------------------------------------------ rebirth (prestige)
+/**
+ * Once map 4 is finished a Rebirth pad appears. Paying it resets the run and gives a permanent
+ * income bonus: x(1 + perRebirth * rebirths). Each rebirth costs more than the previous one.
+ */
+export const REBIRTH = {
+  requires: 'worker_pizza', padPos: { x: 3.4, z: 49.8 }, cost: 300000, costGrowth: 1.6, perRebirth: 0.5,
+};
+export const rebirthCost = (n: number) => Math.round((REBIRTH.cost * REBIRTH.costGrowth ** n) / 1000) * 1000;
+export const rebirthMult = (n: number) => 1 + REBIRTH.perRebirth * n;
+
 // ------------------------------------------------------------------ boosts / ads
 /** Rewarded ad: income multiplier and how long it lasts. */
 export const AD_BOOST = { mult: 2, seconds: 180 };

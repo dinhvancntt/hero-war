@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   AD_BOOST, BOUNDS_BASE, BUILDS, CUSTOMERS, FENCE_MARGIN, HERO_TIERS, ITEM_ICON, LANDS, MAX_LEVEL, OFFLINE,
-  RUSH, VIP, isMachine, type ItemType, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
+  REBIRTH, RUSH, VIP, isMachine, rebirthCost, rebirthMult, type ItemType, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
 } from './config';
 import { initAds, showRewarded } from './ads';
 import { world, updateFx, burst, floatText, flyObject, popIn } from './fx';
@@ -29,6 +29,8 @@ interface SaveData {
   rate?: number;
   /** Ad boost seconds left. */
   boost?: number;
+  /** Times the player has reborn (permanent income bonus). */
+  rebirths?: number;
 }
 
 const BOUNDS = { ...BOUNDS_BASE };
@@ -69,9 +71,10 @@ export class Game {
   private rateAcc = 0;
   private rateT = 0;
   private hiddenAt = 0;
+  private rebirths = 0;
 
   get boostMult() { return this.boostT > 0 ? AD_BOOST.mult : 1; }
-  get incomeMult() { return HERO_TIERS[this.tier].income * this.boostMult; }
+  get incomeMult() { return HERO_TIERS[this.tier].income * rebirthMult(this.rebirths) * this.boostMult; }
 
   /**
    * Called by counters on every sale (value already includes all multipliers).
@@ -246,6 +249,12 @@ export class Game {
       const key = `evolve${this.tier + 1}`;
       this.pads.push(new Pad(this.scene, 'evolve', key, altar.evolvePos.x, altar.evolvePos.z, '⭐', `Evolve: ${next.name}`, next.cost, this.padProgress[key] ?? 0));
     }
+    // rebirth, once the last map is fully staffed
+    if (this.built.has(REBIRTH.requires) && !this.pads.some((p) => p.id === 'rebirth')) {
+      const key = `rebirth${this.rebirths + 1}`;
+      this.pads.push(new Pad(this.scene, 'rebirth', key, REBIRTH.padPos.x, REBIRTH.padPos.z, '♻️',
+        `Rebirth #${this.rebirths + 1}`, rebirthCost(this.rebirths), this.padProgress[key] ?? 0, 2.2, 'rgba(140,60,200,0.6)'));
+    }
     // machine upgrades
     for (const def of BUILDS) {
       if (!isMachine(def) || !this.built.has(def.id)) continue;
@@ -263,6 +272,7 @@ export class Game {
     pad.dispose();
     delete this.padProgress[pad.key];
     const at = new THREE.Vector3(pad.x, 0.6, pad.z);
+    if (pad.id === 'rebirth') { this.askRebirth(pad.total); return; }
     if (pad.id === 'evolve') {
       this.tier++;
       this.applyTier(true);
@@ -294,7 +304,7 @@ export class Game {
     this.player.speed = t.speed;
     this.player.capacity = t.capacity;
     for (const w of this.workers) this.applyWorkerStats(w);
-    this.hud.setHero(this.tier, t);
+    this.hud.setHero(this.tier, t, this.rebirths, rebirthMult(this.rebirths));
     if (animate) {
       popIn(this.player.char.root, 0.7, t.scale);
       const p = this.player.pos.clone().setY(1);
@@ -487,6 +497,35 @@ export class Game {
     this.hud.onBoost = () => void this.watchAdBoost();
   }
 
+  /**
+   * Rebirth pad paid in full: confirm, then restart the run keeping only the rebirth count
+   * (and any running ad boost). Saying no refunds the money and puts the pad back.
+   */
+  private askRebirth(cost: number) {
+    const n = this.rebirths + 1;
+    const from = rebirthMult(this.rebirths), to = rebirthMult(n);
+    this.hud.showRebirth(n, from, to, (yes) => {
+      if (!yes) {
+        this.money += cost;
+        this.hud.bump();
+        this.refreshPads();
+        // don't start charging again until the hero steps off the pad
+        const again = this.pads.find((p) => p.id === 'rebirth');
+        if (again) again.standT = -1e9;
+        this.save();
+        return;
+      }
+      const data: SaveData = {
+        v: 1, money: 0, tier: 0, built: [], pads: {}, levels: {}, boost: Math.round(this.boostT), rebirths: n,
+      };
+      this.resetting = true;
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* storage full */ }
+      sfx.evolve();
+      this.hud.toast(`♻️ Reborn! Income x${to} forever`, 2000);
+      window.setTimeout(() => location.reload(), 900);
+    });
+  }
+
   /** Rewarded ad → income x AD_BOOST.mult for AD_BOOST.seconds (stacks up to 3 times). */
   private async watchAdBoost() {
     if (this.adBusy) return;
@@ -538,7 +577,7 @@ export class Game {
     for (const p of this.pads) if (p.paid > 0) pads[p.key] = p.paid;
     const data: SaveData = {
       v: 1, money: Math.floor(this.money), tier: this.tier, built: [...this.built], pads,
-      levels: this.levels, t: Date.now(), rate: this.rate, boost: Math.round(this.boostT),
+      levels: this.levels, t: Date.now(), rate: this.rate, boost: Math.round(this.boostT), rebirths: this.rebirths,
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* storage full / private mode */ }
   }
@@ -555,6 +594,7 @@ export class Game {
       this.levels = d.levels ?? {};
       this.rate = Math.max(0, Number(d.rate) || 0);
       this.boostT = clamp(Number(d.boost) || 0, 0, AD_BOOST.seconds * 3);
+      this.rebirths = Math.max(0, Number(d.rebirths) | 0);
       return { data: d };
     } catch {
       return { data: null };

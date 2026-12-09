@@ -30,13 +30,24 @@
 
     <button id="btn-boost">📺 x2 Income</button>
 
-    <div id="offline">
+    <div id="offline" class="modal">
       <div class="card">
         <div class="title">Welcome back!</div>
         <div class="sub">Your shop earned while you were away (<span id="offline-time"></span>)</div>
         <div id="offline-amount" class="amount"></div>
         <button id="offline-double" class="primary">📺 Collect x2</button>
         <button id="offline-take" class="secondary">Collect</button>
+      </div>
+    </div>
+
+    <div id="rebirth" class="modal">
+      <div class="card">
+        <div class="title">♻️ Rebirth?</div>
+        <div class="sub">Start over from the first dock. Your maps, machines, hero and money are reset.</div>
+        <div id="rebirth-gain" class="amount"></div>
+        <div class="sub">Income bonus kept forever</div>
+        <button id="rebirth-yes" class="primary">♻️ Rebirth</button>
+        <button id="rebirth-no" class="secondary">Not yet (refund)</button>
       </div>
     </div>
 
