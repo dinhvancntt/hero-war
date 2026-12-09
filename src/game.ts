@@ -468,7 +468,9 @@ export class Game {
   }
 
   private resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    // The canvas box is the screen minus the bottom banner ad (see --ad-h in style.css).
+    const c = this.renderer.domElement;
+    const w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

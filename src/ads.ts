@@ -1,6 +1,6 @@
 // Rewarded ads (AdMob) for the native app. In the browser there is no AdMob, so a short fake "ad" is shown instead.
 import { Capacitor } from '@capacitor/core';
-import { AdMob, AdmobConsentStatus } from '@capacitor-community/admob';
+import { AdMob, AdmobConsentStatus, BannerAdPluginEvents, BannerAdPosition, BannerAdSize } from '@capacitor-community/admob';
 
 /**
  * Ad unit ids. These are Google's official TEST ids: they always show test ads and are safe to use while developing.
@@ -10,6 +10,11 @@ import { AdMob, AdmobConsentStatus } from '@capacitor-community/admob';
 const AD_UNITS = {
   android: 'ca-app-pub-3940256099942544/5224354917',
   ios: 'ca-app-pub-3940256099942544/1712485313',
+};
+/** Banner ad unit ids (Google's official adaptive-banner TEST ids). */
+const BANNER_UNITS = {
+  android: 'ca-app-pub-3940256099942544/9214589741',
+  ios: 'ca-app-pub-3940256099942544/2435281174',
 };
 const USE_TEST_ADS = true;
 
@@ -47,7 +52,39 @@ function preload(): Promise<boolean> {
 /** Call once at startup: initializes AdMob and preloads the first rewarded ad. */
 export function initAds() {
   ready ??= init();
-  void ready.then((ok) => { if (ok) void preload(); });
+  void ready.then((ok) => { if (ok) { void preload(); void showBanner(); } });
+}
+
+/** Tell the page how tall the banner is so the game view and buttons sit above it instead of under it. */
+function setBannerHeight(px: number) {
+  document.documentElement.style.setProperty('--ad-h', `${Math.round(px)}px`);
+  window.dispatchEvent(new Event('resize'));
+}
+
+/** Banner at the bottom of the screen while playing. In the browser a grey placeholder bar stands in for it. */
+async function showBanner() {
+  if (!native) {
+    const el = document.createElement('div');
+    el.id = 'fake-banner';
+    el.textContent = 'Banner ad (test)';
+    document.body.appendChild(el);
+    setBannerHeight(50);
+    return;
+  }
+  try {
+    await AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => setBannerHeight(size.height));
+    await AdMob.addListener(BannerAdPluginEvents.FailedToLoad, () => setBannerHeight(0));
+    await AdMob.showBanner({
+      adId: Capacitor.getPlatform() === 'ios' ? BANNER_UNITS.ios : BANNER_UNITS.android,
+      adSize: BannerAdSize.ADAPTIVE_BANNER,
+      position: BannerAdPosition.BOTTOM_CENTER,
+      margin: 0,
+      isTesting: USE_TEST_ADS,
+    });
+  } catch (e) {
+    console.warn('Banner failed', e);
+    setBannerHeight(0);
+  }
 }
 
 /** Browser stand-in for an ad so the flow can be tested without a phone. */

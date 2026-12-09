@@ -2,6 +2,9 @@
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** Sound effects are routed through this bus so their loudness can be tuned separately from the music. */
+let sfxBus: GainNode | null = null;
+const MASTER_VOL = 1;
 let muted = localStorage.getItem('hw_muted') === '1';
 const last: Record<string, number> = {};
 
@@ -10,8 +13,18 @@ export function unlockAudio() {
     try {
       ctx = new AudioContext();
       master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.6;
-      master.connect(ctx.destination);
+      master.gain.value = muted ? 0 : MASTER_VOL;
+      // A compressor lets everything be loud on phone speakers without crackling when many sounds overlap.
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 10;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.15;
+      master.connect(comp).connect(ctx.destination);
+      sfxBus = ctx.createGain();
+      sfxBus.gain.value = 3;
+      sfxBus.connect(master);
     } catch {
       return;
     }
@@ -24,11 +37,11 @@ export const isMuted = () => muted;
 export function setMuted(m: boolean) {
   muted = m;
   localStorage.setItem('hw_muted', m ? '1' : '0');
-  if (master) master.gain.value = m ? 0 : 0.6;
+  if (master) master.gain.value = m ? 0 : MASTER_VOL;
 }
 
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.1, delay = 0, slideTo?: number) {
-  if (!ctx || !master || muted) return;
+  if (!ctx || !sfxBus || muted) return;
   const t0 = ctx.currentTime + delay;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
@@ -38,7 +51,7 @@ function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(master);
+  o.connect(g).connect(sfxBus);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
@@ -110,7 +123,7 @@ function startMusic() {
   if (!ctx || !master || musicTimer !== null) return;
   if (!musicGain) {
     musicGain = ctx.createGain();
-    musicGain.gain.value = 0.55;
+    musicGain.gain.value = 1.5;
     musicGain.connect(master);
   }
   nextBeat = ctx.currentTime + 0.1;
