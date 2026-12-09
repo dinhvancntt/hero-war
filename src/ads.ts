@@ -3,20 +3,28 @@ import { Capacitor } from '@capacitor/core';
 import { AdMob, AdmobConsentStatus, BannerAdPluginEvents, BannerAdPosition, BannerAdSize } from '@capacitor-community/admob';
 
 /**
- * Ad unit ids. These are Google's official TEST ids: they always show test ads and are safe to use while developing.
- * Before publishing, put your own rewarded ad unit ids here, set USE_TEST_ADS = false and put your AdMob App ID in
- * android/app/src/main/AndroidManifest.xml (com.google.android.gms.ads.APPLICATION_ID). See ADS.md.
+ * true  = always show Google's TEST ads (safe while developing and testing on your own phone).
+ * false = show real ads from the Snack Hero AdMob account. Set this only for the Play Store release build,
+ *         and never tap real ads on your own device.
+ * The AdMob App ID lives in android/app/src/main/res/values/strings.xml (admob_app_id).
  */
-const AD_UNITS = {
-  android: 'ca-app-pub-3940256099942544/5224354917',
-  ios: 'ca-app-pub-3940256099942544/1712485313',
-};
-/** Banner ad unit ids (Google's official adaptive-banner TEST ids). */
-const BANNER_UNITS = {
-  android: 'ca-app-pub-3940256099942544/9214589741',
-  ios: 'ca-app-pub-3940256099942544/2435281174',
-};
 const USE_TEST_ADS = true;
+
+/** Real ad units from the Snack Hero AdMob account (Android). iOS has none yet, so it always uses test ids. */
+const REAL_UNITS = {
+  rewarded: 'ca-app-pub-6562542470722410/6922894628',
+  banner: 'ca-app-pub-6562542470722410/6731322937',
+};
+/** Google's official TEST ad unit ids. */
+const TEST_UNITS = {
+  android: { rewarded: 'ca-app-pub-3940256099942544/5224354917', banner: 'ca-app-pub-3940256099942544/9214589741' },
+  ios: { rewarded: 'ca-app-pub-3940256099942544/1712485313', banner: 'ca-app-pub-3940256099942544/2435281174' },
+};
+function unitId(kind: 'rewarded' | 'banner'): string {
+  const ios = Capacitor.getPlatform() === 'ios';
+  if (USE_TEST_ADS || ios) return (ios ? TEST_UNITS.ios : TEST_UNITS.android)[kind];
+  return REAL_UNITS[kind];
+}
 
 const native = Capacitor.isNativePlatform();
 let ready: Promise<boolean> | null = null;
@@ -41,7 +49,7 @@ function preload(): Promise<boolean> {
   if (!native) return Promise.resolve(true);
   if (loaded) return Promise.resolve(true);
   if (loading) return loading;
-  const adId = Capacitor.getPlatform() === 'ios' ? AD_UNITS.ios : AD_UNITS.android;
+  const adId = unitId('rewarded');
   loading = AdMob.prepareRewardVideoAd({ adId, isTesting: USE_TEST_ADS })
     .then(() => { loaded = true; return true; })
     .catch((e) => { console.warn('Rewarded ad failed to load', e); return false; })
@@ -75,7 +83,7 @@ async function showBanner() {
     await AdMob.addListener(BannerAdPluginEvents.SizeChanged, (size) => setBannerHeight(size.height));
     await AdMob.addListener(BannerAdPluginEvents.FailedToLoad, () => setBannerHeight(0));
     await AdMob.showBanner({
-      adId: Capacitor.getPlatform() === 'ios' ? BANNER_UNITS.ios : BANNER_UNITS.android,
+      adId: unitId('banner'),
       adSize: BannerAdSize.ADAPTIVE_BANNER,
       position: BannerAdPosition.BOTTOM_CENTER,
       margin: 0,
