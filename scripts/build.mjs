@@ -21,7 +21,10 @@ const options = {
   sourcemap: serve,
   minify: !serve,
   logLevel: 'info',
+  // REAL_ADS=1 only for the Play Store release build; every other build shows Google's test ads.
+  define: { __REAL_ADS__: process.env.REAL_ADS === '1' ? 'true' : 'false' },
 };
+if (process.env.REAL_ADS === '1') console.log('  ** REAL ADS build (Play Store release) **');
 
 if (serve) {
   const ctx = await esbuild.context(options);

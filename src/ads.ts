@@ -2,13 +2,14 @@
 import { Capacitor } from '@capacitor/core';
 import { AdMob, AdmobConsentStatus, BannerAdPluginEvents, BannerAdPosition, BannerAdSize } from '@capacitor-community/admob';
 
+/** Set by scripts/build.mjs: true only when built with REAL_ADS=1 (the Play Store release workflow). */
+declare const __REAL_ADS__: boolean;
 /**
- * true  = always show Google's TEST ads (safe while developing and testing on your own phone).
- * false = show real ads from the Snack Hero AdMob account. Set this only for the Play Store release build,
- *         and never tap real ads on your own device.
+ * true  = Google's TEST ads (all debug/test builds - safe on your own phone).
+ * false = real ads from the Snack Hero AdMob account (release build only). Never tap real ads on your own device.
  * The AdMob App ID lives in android/app/src/main/res/values/strings.xml (admob_app_id).
  */
-const USE_TEST_ADS = true;
+const USE_TEST_ADS = !__REAL_ADS__;
 
 /** Real ad units from the Snack Hero AdMob account (Android). iOS has none yet, so it always uses test ids. */
 const REAL_UNITS = {
