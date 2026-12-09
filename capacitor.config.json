@@ -1,6 +1,6 @@
 {
   "appId": "com.heroward.game",
-  "appName": "Hero Ward",
+  "appName": "Snack Hero",
   "webDir": "dist",
   "android": { "backgroundColor": "#7dc95e" },
   "ios": { "backgroundColor": "#7dc95e", "contentInset": "never" }
