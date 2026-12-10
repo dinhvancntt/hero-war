@@ -66,9 +66,21 @@ export function initAds() {
 
 /** Tell the page how tall the banner is so the game view and buttons sit above it instead of under it. */
 function setBannerHeight(px: number) {
-  document.documentElement.style.setProperty('--ad-h', `${Math.round(px)}px`);
+  const root = document.documentElement.style;
+  root.setProperty('--ad-h', `${Math.round(px)}px`);
+  // Keep a touch-proof gap above the banner so a joystick drag can't slide onto the ad.
+  root.setProperty('--ad-gap', px > 0 ? `${BANNER_GAP}px` : '0px');
+  if (px > 0 && !document.getElementById('ad-gap')) {
+    const gap = document.createElement('div');
+    gap.id = 'ad-gap';
+    // Swallow touches: nothing in the strip reacts, so a stray finger here does nothing.
+    gap.addEventListener('pointerdown', (e) => e.preventDefault());
+    document.body.appendChild(gap);
+  }
   window.dispatchEvent(new Event('resize'));
 }
+/** Height (CSS px) of the empty strip between the play area and the banner ad. */
+const BANNER_GAP = 28;
 
 /** Banner at the bottom of the screen while playing. In the browser a grey placeholder bar stands in for it. */
 async function showBanner() {
