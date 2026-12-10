@@ -3,7 +3,7 @@ import {
   AD_BOOST, BOUNDS_BASE, BUILDS, CUSTOMERS, FENCE_MARGIN, HERO_TIERS, ITEM_ICON, LANDS, MAX_LEVEL, OFFLINE,
   REBIRTH, RUSH, VIP, isMachine, rebirthCost, rebirthMult, type ItemType, upgradeCost, type AltarDef, type BuildDef, type MachineDef, type WorkerDef,
 } from './config';
-import { initAds, showRewarded } from './ads';
+import { initAds, privacyOptionsRequired, showPrivacyOptions, showRewarded } from './ads';
 import { world, updateFx, burst, floatText, flyObject, popIn } from './fx';
 import { Player, Worker, type Customer } from './entities';
 import {
@@ -497,6 +497,17 @@ export class Game {
     const paintMusic = () => { music.classList.toggle('off', !isMusicOn()); };
     paintMusic();
     music.addEventListener('click', () => { unlockAudio(); setMusicOn(!isMusicOn()); paintMusic(); });
+    const settings = document.getElementById('settings')!;
+    const privacy = document.getElementById('btn-privacy')!;
+    const syncPrivacy = () => { privacy.hidden = !privacyOptionsRequired(); };
+    syncPrivacy();
+    window.addEventListener('privacy-options', syncPrivacy);
+    document.getElementById('btn-settings')!.addEventListener('click', () => { syncPrivacy(); settings.classList.add('show'); });
+    document.getElementById('settings-close')!.addEventListener('click', () => settings.classList.remove('show'));
+    privacy.addEventListener('click', () => { settings.classList.remove('show'); void showPrivacyOptions(); });
+    document.getElementById('btn-policy')!.addEventListener('click', () => {
+      window.open('https://dinhvancntt.github.io/hero-war/privacy.html', '_blank');
+    });
     document.getElementById('btn-reset')!.addEventListener('click', () => {
       if (!confirm('Reset all progress?')) return;
       this.resetting = true;

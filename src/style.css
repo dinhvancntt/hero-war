@@ -67,6 +67,8 @@ html, body {
 }
 .modal .primary { background: linear-gradient(#ff9f1c, #f76707); color: #fff; box-shadow: 0 4px 0 #c2410c; }
 .modal .secondary { background: transparent; color: #7a5c2e; }
+.modal button[hidden] { display: none; }
+#settings .title { margin-bottom: 6px; }
 
 #toast {
   position: fixed; left: 50%; top: calc(18% + env(safe-area-inset-top)); transform: translate(-50%, -10px);

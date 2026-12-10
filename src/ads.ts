@@ -1,6 +1,8 @@
 // Rewarded ads (AdMob) for the native app. In the browser there is no AdMob, so a short fake "ad" is shown instead.
 import { Capacitor } from '@capacitor/core';
-import { AdMob, AdmobConsentStatus, BannerAdPluginEvents, BannerAdPosition, BannerAdSize } from '@capacitor-community/admob';
+import {
+  AdMob, AdmobConsentStatus, BannerAdPluginEvents, BannerAdPosition, BannerAdSize,
+} from '@capacitor-community/admob';
 
 /** Set by scripts/build.mjs: true only when built with REAL_ADS=1 (the Play Store release workflow). */
 declare const __REAL_ADS__: boolean;
@@ -31,14 +33,29 @@ const native = Capacitor.isNativePlatform();
 let ready: Promise<boolean> | null = null;
 let loaded = false;
 let loading: Promise<boolean> | null = null;
+/** True where Google requires an in-app way to change ad consent (EEA/UK/CH). A 'privacy-options' window event fires when it turns on. */
+let privacyRequired = false;
+export const privacyOptionsRequired = () => privacyRequired;
+
+/** Re-open Google's consent form so the player can change their ad choices. */
+export async function showPrivacyOptions() {
+  if (!native) return;
+  try {
+    await AdMob.showPrivacyOptionsForm();
+  } catch (e) {
+    console.warn('Privacy options form failed', e);
+  }
+}
 
 async function init(): Promise<boolean> {
   if (!native) return true;
   try {
     await AdMob.initialize({ initializeForTesting: USE_TEST_ADS });
     // GDPR / UMP consent (shows a form only where the law requires it).
-    const info = await AdMob.requestConsentInfo();
-    if (info.isConsentFormAvailable && info.status === AdmobConsentStatus.REQUIRED) await AdMob.showConsentForm();
+    let info = await AdMob.requestConsentInfo();
+    if (info.isConsentFormAvailable && info.status === AdmobConsentStatus.REQUIRED) info = await AdMob.showConsentForm();
+    privacyRequired = info.privacyOptionsRequirementStatus === 'REQUIRED' /* PrivacyOptionsRequirementStatus.REQUIRED (enum not exported) */;
+    if (privacyRequired) window.dispatchEvent(new Event('privacy-options'));
     return true;
   } catch (e) {
     console.warn('AdMob init failed', e);

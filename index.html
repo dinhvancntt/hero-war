@@ -25,7 +25,7 @@
     <div id="menu">
       <button id="btn-music" aria-label="Music">🎵</button>
       <button id="btn-sound" aria-label="Sound">🔊</button>
-      <button id="btn-reset" aria-label="Reset">⟲</button>
+      <button id="btn-settings" aria-label="Settings">⚙️</button>
     </div>
 
     <button id="btn-boost">📺 x2 Income</button>
@@ -48,6 +48,17 @@
         <div class="sub">Income bonus kept forever</div>
         <button id="rebirth-yes" class="primary">♻️ Rebirth</button>
         <button id="rebirth-no" class="secondary">Not yet (refund)</button>
+      </div>
+    </div>
+
+    <div id="settings" class="modal">
+      <div class="card">
+        <div class="title">⚙️ Settings</div>
+        <!-- Shown only where Google's consent rules require it (EEA/UK/CH): lets the player change their ad consent. -->
+        <button id="btn-privacy" class="primary" hidden>🛡️ Privacy options</button>
+        <button id="btn-policy" class="secondary">Privacy policy</button>
+        <button id="btn-reset" class="secondary">⟲ Reset progress</button>
+        <button id="settings-close" class="secondary">Close</button>
       </div>
     </div>
 

@@ -104,7 +104,7 @@ Snack Hero miễn phí và có quảng cáo. Xem quảng cáo luôn là tuỳ ch
 | Asset | Size | Status |
 |---|---|---|
 | App icon | 512×512 PNG, ≤1 MB | `branding/final/png/play-store-icon-512.png` |
-| Feature graphic | 1024×500 PNG/JPG, no transparency | **not made yet** |
+| Feature graphic | 1024×500 PNG/JPG, no transparency | `branding/final/png/play-feature-graphic-1024x500.png` (rebuild: `python branding/feature_graphic.py <screenshot.png>`) |
 | Phone screenshots | 2–8 images, 16:9 or 9:16, min 320 px side | take on phone (portrait) |
 
 Listing rules: no "#1", "best", "free download" or rankings in the title/icon;
