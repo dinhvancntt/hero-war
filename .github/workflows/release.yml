@@ -1,6 +1,7 @@
 name: Play Store release
 
-# Run manually: GitHub -> Actions -> "Play Store release" -> Run workflow (or: gh workflow run release.yml).
+# Run manually: GitHub -> Actions -> "Play Store release" -> Run workflow,
+# or push a version tag: git tag v1.0.0 && git push origin v1.0.0
 # Produces a signed .aab (upload this to Play Console) and a signed .apk (to sanity-check on a phone),
 # with REAL ads. Needs repo secrets SNACK_KEYSTORE_BASE64 and SNACK_KEYSTORE_PASSWORD.
 on:
@@ -10,6 +11,8 @@ on:
         description: Version shown to players (e.g. 1.0.0)
         required: true
         default: 1.0.0
+  push:
+    tags: ['v*']
 
 permissions:
   contents: write
@@ -18,11 +21,15 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      VERSION_NAME: ${{ inputs.version_name }}
+      # From the Run-workflow form, or from the tag name (v1.0.0 -> 1.0.0).
+      VERSION_NAME: ${{ inputs.version_name || github.ref_name }}
       # Each Play upload needs a bigger versionCode; this workflow's run number always grows.
       VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Clean version name
+        run: echo "VERSION_NAME=${VERSION_NAME#v}" >> "$GITHUB_ENV"
 
       - name: Check signing secrets
         env:
@@ -79,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: snack-hero-release-${{ inputs.version_name }}-${{ github.run_number }}
+          name: snack-hero-release-${{ env.VERSION_NAME }}-${{ github.run_number }}
           path: |
             snack-hero-*.aab
             snack-hero-*.apk
@@ -88,8 +95,8 @@ jobs:
       - name: Draft release with the files
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ inputs.version_name }}-${{ github.run_number }}
-          name: Snack Hero ${{ inputs.version_name }} (versionCode ${{ github.run_number }})
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}-{1}', env.VERSION_NAME, github.run_number) }}
+          name: Snack Hero ${{ env.VERSION_NAME }} (versionCode ${{ github.run_number }})
           draft: true
           files: |
             snack-hero-*.aab
